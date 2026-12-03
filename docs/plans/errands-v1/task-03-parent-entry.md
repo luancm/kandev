@@ -2,9 +2,9 @@
 id: "03-parent-entry"
 title: "Inspect and cancel from desktop and phone parent entries"
 status: pending
-wave: 3
+wave: 2
 depends_on:
-  - "02-recovery-and-return"
+  - "01-host-worktree"
 plan: "plan.md"
 requirements:
   - REQ-TASKS-ERRANDS-005
@@ -98,7 +98,11 @@ At the slice gate, run Oxlint with the explicit changed TS/TSX path list and for
 
 ## Dependencies and inputs
 
-Task 02. Read the owning requirement and design Desktop and phone, Authorization and Bounded reads; mobile-parity references, web/scoped chat guidance, localization and nearest shipped mobile surfaces. Follow the plan's presentation contract; no new design system or dependencies are needed.
+**03a, first contributor interaction.** Start after the Task 01 live proof. Own the authorized user detail/output/cancel API, the compact parent entry, desktop and phone navigation, paged output, basic execution state and report. Exercise inspect, cancel and original-session return from the ordinary UI. Record a real brief, concurrent parent work, returned finding, decision it informed and how a reviewer can try it. Hand back the commit for the parent’s draft PR. Keep this work order in progress.
+
+**03b, recovery states and accessibility.** Start after Task 02 lands on the integrated branch. Own reconnect and rescope behavior, uncertain stop/return and failure presentation, and the remaining keyboard, viewport, focus and access-denial cases. Use the existing 03a components and service. Route defects in their original behavior to the 03a owner. Record integrated desktop and phone evidence before completing this order.
+
+Both handoffs use the owning requirement and design sections on desktop and phone, authorization and bounded reads, the mobile-parity references, scoped chat guidance, localization and the nearest shipped mobile surfaces.
 
 ## Risks
 

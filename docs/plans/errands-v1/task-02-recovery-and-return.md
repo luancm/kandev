@@ -2,7 +2,7 @@
 id: "02-recovery-and-return"
 title: "Recover original execution and immutable parent returns"
 status: pending
-wave: 2
+wave: 3
 depends_on:
   - "01-host-worktree"
 plan: "plan.md"
@@ -74,7 +74,7 @@ Format and lint explicit changed Go paths once at the slice gate. If implementat
 
 ## Dependencies and inputs
 
-Task 01 must be done with actual public-seam proof, not only mocked lifecycle calls. Read the design's Parent return, Persistence and recovery, Stop evidence and Authorization sections; current bounded-session admission design; existing managed-input occurrence/recovery tests and `managed_input_lifecycle.go` acceptance reconciliation.
+Start from the integrated Task 01 live-provider proof and the first contributor interaction in Task 03 (03a). Task 03 resumes its recovery-specific acceptance after this order. Read the design's Parent return, Persistence and recovery, Stop evidence and Authorization sections, the bounded-session admission design, managed-input occurrence/recovery tests and `managed_input_lifecycle.go` acceptance reconciliation.
 
 ## Lifecycle evidence matrix
 

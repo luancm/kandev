@@ -18,7 +18,7 @@ legacy_specs: []
 
 ## Overview
 
-Deliver one parent-issued brief in the task's existing checkout, independently inspectable and cancellable, with one evidenced return to the exact originating session. This package is draft and stops for design review; all four work orders remain pending. Requirements: [REQ-TASKS-ERRANDS-001 through 007](../../specs/tasks/requirements/errands.md); [design](../../specs/tasks/system-design/errands.md); [proposed ownership ADR](../../decisions/2026-11-26-independent-errand-runtime-owner.md).
+Deliver one parent-issued brief in the task's existing checkout, independently inspectable and cancellable, with one evidenced return to the exact originating session. The first contribution supports one qualified Codex ACP profile on Host Worktree. The parent integrates the four work orders onto one feature branch. See the [requirements](../../specs/tasks/requirements/errands.md), [design](../../specs/tasks/system-design/errands.md) and [proposed ownership ADR](../../decisions/2026-11-26-independent-errand-runtime-owner.md).
 
 **Done means:** a real Host Worktree worker uses tools in a dirty checkout, emits no ordinary session output, returns once, and stops its writers without stopping its parent/sibling; recovery, desktop/phone entry, populated database upgrades, and fixed-page history measurements then pass. **Not doing:** manual or nested launch, follow-up conversations, isolated patches, automatic commits/PRs, or other executors.
 
@@ -45,11 +45,12 @@ flowchart LR
 | Order | Slice | Tier | Public seam and verification gate | Status |
 | --- | --- | --- | --- | --- |
 | 1 | [Host Worktree](task-01-host-worktree.md) | T3 | Authenticated start/get/cancel, actual tool worker, dirty checkout/live sibling, isolated output/journals, once-only return. `TestErrandHostWorktree*`; schema conformance. | pending |
-| 2 | [Identity and recovery](task-02-recovery-and-return.md) | T3 | Restart real stores/services, stale allocation, missing-runtime stop, immutable A/B returns, queue barriers and receipts. `TestErrandRecovery*` / `TestErrandReturn*`. | pending, blocked by 1's proof |
-| 3 | [Desktop and phone](task-03-parent-entry.md) | T2 | Authenticated user inspect/cancel plus parent entry, bounded detail, mobile full-height navigation. Targeted unit and desktop/phone E2E. | pending, depends on 2 |
-| 4 | [Regression and scaling](task-04-regression-and-scaling.md) | T2 | Integrated desktop/phone runs, adjacent lifecycle callers, SQLite/PostgreSQL upgrade, 0/1,000/10,000 fixed-page measurements. | pending, depends on 3 |
+| 03a | [First contributor interaction](task-03-parent-entry.md) | T2 | Inspect and cancel from the parent on desktop and phone. Show what a real report helped the parent decide. Parent opens the draft PR on this evidence. | pending, depends on 01 proof |
+| 02 | [Identity and recovery](task-02-recovery-and-return.md) | T3 | Restart real stores/services, stale allocation, missing-runtime stop, immutable A/B returns, queue barriers and receipts. `TestErrandRecovery*` / `TestErrandReturn*`. | pending, depends on 03a handoff |
+| 03b | [Recovery states and accessibility](task-03-parent-entry.md) | T2 | Exercise return and reconnect states against the integrated backend and finish the desktop/phone acceptance cases. | pending, depends on 02 |
+| 04 | [Regression and scaling](task-04-regression-and-scaling.md) | T2 | Integrated desktop/phone runs, adjacent lifecycle callers, SQLite/PostgreSQL upgrade, 0/1,000/10,000 fixed-page measurements. | pending, depends on completed 03 |
 
-Recommended Work Tier / Profile: T3 / Astralopiteco for the first runtime/cleanup and recovery slices; a user-selected T2 profile can execute the bounded UI and regression orders after those contracts hold. Tiers are planning guidance, not authorization to launch workers; execute in the primary conversation by default.
+Work order 03 spans two handoffs. Record its first usable interaction before beginning recovery. Keep the work order open through its second handoff. The parent marks the same upstream PR ready once 02, all of 03 and 04 pass. The original November 26 package is preserved at `68573ca360`; the delivery branch starts from canonical main `b581c31ac5`.
 
 ## Scope and constraints
 
@@ -85,7 +86,7 @@ Measure equivalent pinned-main and candidate fixtures and build the integrated p
 
 | Shape | Intended behavior | Evidence and fallback |
 | --- | --- | --- |
-| Host Worktree, concrete tool-capable profile, authenticated durable stream, exact-instance stop | Candidate v1 path | Task 01 requires both deterministic mock coverage and a concrete Codex ACP profile's edit/report/stop proof; Task 04 repeats qualification on the integrated tree and qualifies additional profiles. |
+| Host Worktree, one concrete Codex ACP profile, authenticated durable stream, exact-instance stop | Candidate v1 path | Task 01 requires deterministic race coverage and a live edit/report/stop. Task 04 repeats qualification of that profile on the integrated tree. |
 | Host Worktree, compatible dynamic parent profile | Resolve once and pin concrete choice | Task 02 selector/retry tests; no fallback to a different provider on uncertain dispatch. |
 | Background-writing provider tools | Track work past foreground end, stop exact owned writers | Tasks 01/02 background-writer cases; unknown/escaped writers cannot yield cancelled. |
 | SSH, Local, Docker, Kubernetes, plugin/remote executor | Unsupported in v1 | Reject before allocation, no new checkout. |
