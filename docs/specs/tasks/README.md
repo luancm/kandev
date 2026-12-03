@@ -16,9 +16,8 @@ steps, queued launches, and task process contracts.
 
 ## Ownership
 
-Owns task identity, metadata, [workspace discovery](requirements/workspace-search.md),
-documents, attachments, hierarchy, creation, launch, runtime state, workflows,
-completion, and scheduling.
+Owns task data, [workspace discovery](requirements/workspace-search.md), workflow
+and runtime lifecycle, and [errands](requirements/errands.md) with parent UI.
 
 Turn change sets bind immutable repository intervals to capture policy,
 history, and transcript anchors. Workspaces own checkout identity; runtime owns

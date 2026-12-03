@@ -1,0 +1,172 @@
+---
+created: 2026-11-26
+status: draft
+requirements:
+  - REQ-TASKS-ERRANDS-001
+  - REQ-TASKS-ERRANDS-002
+  - REQ-TASKS-ERRANDS-003
+  - REQ-TASKS-ERRANDS-004
+  - REQ-TASKS-ERRANDS-005
+  - REQ-TASKS-ERRANDS-006
+  - REQ-TASKS-ERRANDS-007
+system_design:
+  - ../../specs/tasks/system-design/errands.md
+legacy_specs: []
+---
+
+# Implementation Plan: Errands v1
+
+## Overview
+
+Deliver one parent-issued brief in the task's existing checkout, independently inspectable and cancellable, with one evidenced return to the exact originating session. This package is draft and stops for design review; all four work orders remain pending. Requirements: [REQ-TASKS-ERRANDS-001 through 007](../../specs/tasks/requirements/errands.md); [design](../../specs/tasks/system-design/errands.md); [proposed ownership ADR](../../decisions/2026-11-26-independent-errand-runtime-owner.md).
+
+**Done means:** a real Host Worktree worker uses tools in a dirty checkout, emits no ordinary session output, returns once, and stops its writers without stopping its parent/sibling; recovery, desktop/phone entry, populated database upgrades, and fixed-page history measurements then pass. **Not doing:** manual or nested launch, follow-up conversations, isolated patches, automatic commits/PRs, or other executors.
+
+| Decision | Status | Recommendation and reason |
+| --- | --- | --- |
+| Source base | Verified | Fresh task branch fast-forwarded to canonical `da5492db9ae2e24188a3cc4583cb721c5ce322b8`; no prototype code imported. Target `kdlbs/kandev:main`. |
+| Independent owner | Proposed | New typed errand owner and projection adapter. Office/task-session identities cannot safely stand in for it. |
+| Shared checkout | Confirmed | Task owns the environment; register an attach-only worker under its cleanup fence. File assignments coordinate edits. |
+| Reliable return | Proposed mechanism | Immutable outbox plus server-owned managed FIFO input; pin task/session/incarnation and preserve ordinary barriers. |
+| Profile and stop | Proposed qualification | Default compatible parent profile, explicit override wins. Advertise only Host Worktree/profile shapes with proven output and exact-worker stop. Unknown stop evidence stays unresolved. |
+
+```mermaid
+flowchart LR
+  P[Parent MCP] --> E[Errand service]
+  E --> A[Task attachment fence]
+  A --> W[Worker runtime]
+  W --> T[Errand output and outcome]
+  T --> Q[Origin session FIFO]
+  Q --> P
+  U[Desktop or phone] --> T
+  U --> E
+```
+
+| Order | Slice | Tier | Public seam and verification gate | Status |
+| --- | --- | --- | --- | --- |
+| 1 | [Host Worktree](task-01-host-worktree.md) | T3 | Authenticated start/get/cancel, actual tool worker, dirty checkout/live sibling, isolated output/journals, once-only return. `TestErrandHostWorktree*`; schema conformance. | pending |
+| 2 | [Identity and recovery](task-02-recovery-and-return.md) | T3 | Restart real stores/services, stale allocation, missing-runtime stop, immutable A/B returns, queue barriers and receipts. `TestErrandRecovery*` / `TestErrandReturn*`. | pending, blocked by 1's proof |
+| 3 | [Desktop and phone](task-03-parent-entry.md) | T2 | Authenticated user inspect/cancel plus parent entry, bounded detail, mobile full-height navigation. Targeted unit and desktop/phone E2E. | pending, depends on 2 |
+| 4 | [Regression and scaling](task-04-regression-and-scaling.md) | T2 | Integrated desktop/phone runs, adjacent lifecycle callers, SQLite/PostgreSQL upgrade, 0/1,000/10,000 fixed-page measurements. | pending, depends on 3 |
+
+Recommended Work Tier / Profile: T3 / Astralopiteco for the first runtime/cleanup and recovery slices; a user-selected T2 profile can execute the bounded UI and regression orders after those contracts hold. Tiers are planning guidance, not authorization to launch workers; execute in the primary conversation by default.
+
+## Scope and constraints
+
+Start from the canonical task checkout, preserve all user changes, and never import prototype implementation by merge, cherry-pick, or copy. The task-creation base was `cd9311560732ff4f744e1c65df273ba5d71ade41`; the first launch found a clean branch there, fetched upstream, and advanced exactly 24 upstream commits with no branch-only commits. Actual design HEAD and merge base are `da5492db9ae2e24188a3cc4583cb721c5ce322b8`.
+
+The exploration task `553c9e11-3093-40aa-96c0-d4b3440c6713` is product context. Its typed-session performance/receipt/stop failures are historical observations to reproduce as distinct regression cases, not candidate results. Re-fetch upstream before implementation and delivery, record the actual merge base, and revalidate affected contracts if upstream moved.
+
+## Technical approach
+
+### 1. Host Worktree proof
+
+Add `internal/errands` records/service, authenticated MCP entry, backend runtime/attachment composition, independent journal/inventory identity, durable errand output adapter, structured terminal report, immutable return, and exact-worker stop. Extract only the canonical attach resolver needed from `orchestrator/executor/executor_environment_reuse.go`; preserve `WorkspaceReuseRequired` and generation/cleanup fencing. Do not create a worker `TaskSession`, borrow the parent's execution ID, or reuse the shared environment as a journal key.
+
+The highest seam is authenticated public start/get/cancel with real SQL/runtime composition. Use a standalone mock worker for deterministic races, then require one concrete configured Codex ACP profile to perform the edit, return and exact-worker cancellation before unlocking Task 02. Record actual profile/model/bridge/platform and proof that background writers stop while parent/sibling writes continue; mock-only qualification cannot pass this gate. Hold readiness deliberately to verify start returns a usable ID, then inspect/cancel before readiness and retry a lost start response without launching two editors.
+
+Prove zero worker session rows, ordinary projections and summary rebuilds, distinct journal identities and one original-session report. Stop if this needs session rows, environment teardown, unresolved writer-stop/launch ownership, or unavailable real-provider evidence.
+
+### 2. Durable identity and return
+
+Reopen fresh services at allocation/bind, terminal/outbox, queue receipt and provider acceptance crash boundaries. Add owner-fenced retries and joinable workers; v1 never repeats an uncertain edit in a new execution. Queue admission uses a new internal managed-input origin and service identity; it does not use peer-message sender receipts or plugin installation admission.
+
+Once-only return means one stable canonical parent report row and one identified FIFO receipt committed at admission; dispatch reuses that message ID. Provider acceptance is separate: reconcile the original submission through its journal/receipt or use proven idempotent submission. If provider delivery cannot be established, show wake uncertain while keeping the report visible and never issue an unproved second prompt. Inspect a blocked report's evidence again after restart.
+
+### 3. Daily-use parent entry
+
+Add a lightweight provider-history-excluded `errand_ref` anchor, bounded API/view model and parent renderer, desktop side detail and phone full-height detail. Share domain hooks and action semantics. Localize all copy; inspect/cancel authorization differs correctly for the originating agent, sibling agent and authorized user. Full UI composition is postponed until the first proof holds, but no runtime-only workaround is a substitute for the final user surface.
+
+### 4. Regression and scaling
+
+Measure equivalent pinned-main and candidate fixtures and build the integrated production artifacts once. Run broader adjacent runtime/Office/session/queue tests because shared owner seams changed. Rehearse populated database upgrades through required-store conformance and the explicit-tag fixtures; release upgrade scripts are CI-main-only and must not be invoked locally by faking CI variables.
+
+### Compatibility matrix
+
+| Shape | Intended behavior | Evidence and fallback |
+| --- | --- | --- |
+| Host Worktree, concrete tool-capable profile, authenticated durable stream, exact-instance stop | Candidate v1 path | Task 01 requires both deterministic mock coverage and a concrete Codex ACP profile's edit/report/stop proof; Task 04 repeats qualification on the integrated tree and qualifies additional profiles. |
+| Host Worktree, compatible dynamic parent profile | Resolve once and pin concrete choice | Task 02 selector/retry tests; no fallback to a different provider on uncertain dispatch. |
+| Background-writing provider tools | Track work past foreground end, stop exact owned writers | Tasks 01/02 background-writer cases; unknown/escaped writers cannot yield cancelled. |
+| SSH, Local, Docker, Kubernetes, plugin/remote executor | Unsupported in v1 | Reject before allocation, no new checkout. |
+| Missing identified-submission reconciliation, durable journal or stop proof; interactive-only profile | Ineligible | Named failure, no silent session-based fallback. Later loss of evidence leaves wake/stop uncertain rather than resubmitting. |
+
+## Constraints and review focus
+
+1. **Allocation racing cleanup:** a worker allocated after cancel/archive/generation transfer must be bound to its original token and stopped before environment release; no prompt starts. Task 01 cleanup race, Task 02 crash matrix.
+2. **False stop:** missing runtime, turn-end, disconnected stream, or lost callback is not writer-stop evidence; parent and sibling must continue. Tasks 01/02 exact-instance and background-writer cases.
+3. **Identity collision:** empty task session plus shared environment must not share a launch slot, journal, cursor, submission, event subject or terminal payload. Task 01 two-worker identity, Task 02 stale attempts/frames.
+4. **Lost return acknowledgment:** A's receipt replay must return A after B completes, with Auto-merge on/off, queued user input, queue full, question/permission and manual-stop barriers. Task 02 public return matrix.
+5. **Hidden history cost:** bounded UI is insufficient if SQL reads whole histories. Task 04 records query plans, rows read/materialized, payload bytes and hydration separately.
+
+## ASCII UI preview
+
+UI-01: Desktop parent entry and opened detail; maps to AC-006.1, .2 and .3. The parent conversation remains visible; the detail header/footer are fixed and output is the sole detail scroll region.
+
+```text
+Parent conversation                  | Errand detail                    [Close]
+-------------------------------------+-----------------------------------------
+Trace retry failure                  | Trace retry failure
+Profile: selected model  Running     | Running | Return pending
+[Inspect] [Cancel]                   | Brief | Profile | Assigned paths
+                                     +-----------------------------------------
+...parent continues...               | Worker output (read only, paged)
+                                     | > tool call / observed result
+                                     | [Load more]
+                                     +-----------------------------------------
+                                     | Partial edits may remain       [Cancel]
+```
+
+UI-02: Phone detail, opened by tapping the same parent entry; maps to the same ACs. Follow the dedicated mobile task layout and task-switcher header/focus conventions, not a squeezed side sheet.
+
+```text
+[Back]                Errand
+Trace retry failure
+Profile: selected model
+Stop unconfirmed | Return pending
+-----------------------------------
+Brief and evidence
+Worker output (one scroll region)
+Known touched files
+Reason: worker contact lost
+[Retry output] [Load more]
+-----------------------------------
+Partial edits may remain
+[Retry stop]        (safe area)
+```
+
+Structural requirements: desktop preserves parent context; phone uses dynamic full viewport height, one output scroll owner, Back/focus restoration, safe-area clearance and 44 px actions. Illustrative spacing and copy are not pixel specifications. Starting/empty output uses a waiting placeholder; blocked shows evidence and decision without a reply box; failed page loads offer Retry; denied access clears data; terminal state removes cancel; pending/unavailable return remains distinct from worker outcome.
+
+## Tests and E2E tests
+
+The test names/paths below are planned additions, not existing passing tests. Detailed commands, owned files, AC IDs and results belong to each work order.
+
+| AC suffix (prefix AC-TASKS-ERRANDS-) | Planned evidence | Order |
+| --- | --- | --- |
+| 001.1-.3, 002.1-.3, 003.1-.2, 005.1-.2 | `backendapp/errands_host_worktree_test.go:TestErrandHostWorktree`, MCP integration assertions, real writer fixtures | 01 |
+| 001.2-.3, 002.3, 003.3, 004.1-.3, 005.1-.3 | `backendapp/errands_recovery_test.go:TestErrandRecovery`; `errands_return_test.go:TestErrandReturn`; queue public seam | 02 |
+| 006.1-.3, 007.1 | `hooks/use-errands.test.ts`; `e2e/tests/chat/errands.spec.ts` (`chromium`), `mobile-errands.spec.ts` (`mobile-chrome`); authenticated user/agent endpoints | 03 |
+| 007.2-.3 and integrated 001-006 | `backendapp/errands_scaling_test.go`; `errands/repository/sqlite/upgrade_test.go`; adjacent suites and ordinary retry E2E | 04 |
+
+## Work orders
+
+- [ ] [Task 01: Host Worktree launch, report and stop](task-01-host-worktree.md)
+- [ ] [Task 02: Identity, recovery and original-session return](task-02-recovery-and-return.md)
+- [ ] [Task 03: Desktop and phone parent entry](task-03-parent-entry.md)
+- [ ] [Task 04: Regression, upgrades and bounded history](task-04-regression-and-scaling.md)
+
+## Risks and review decisions
+
+The independent owner requires real runtime work: launch exclusion, owner-aware durable projection and cleanup participation are not turnkey Office APIs. The proposal deliberately pays that cost to keep ordinary session readers unchanged. If Task 01 cannot establish positive exact-worker stop and cleanup participation, redesign before implementing the remaining package.
+
+Review the proposed owner/attachment split, service-owned non-mergeable returns, compatible-profile default and evidence-based qualification. No recommendation is marked approved by silence. Runtime-specific support, timing, upgrade success and performance remain unproved until the work-order results exist.
+
+## Verification results and ledger
+
+- 2026-11-26: clean preflight, canonical fetch/fast-forward and ancestry verified at `da5492db9ae2e24188a3cc4583cb721c5ce322b8`; requirements, design, proposed ADR and work orders prepared. Production implementation and permanent tests have not started.
+
+- 2026-11-26: specification catalog validation, all specification lint and 36 linter tests passed; PR-documentation preflight recognizes the docs-only diff and validates all four work-order reference graphs against a planned production seam. Introduced Markdown links, whitespace and diff checks passed.
+- 2026-11-26: fresh-context cold critic initially requested a concrete provider proof in Task 01 and an explicit once-only parent message/receipt boundary; both were added. Closure verdict: READY for design review. Runtime evidence remains pending.
+- 2026-11-26: the task-system index retains three broken links already absent at the exact upstream base (bounded-session-history requirement/design and external-id-idempotency-operations design); no introduced link is broken. These unrelated index issues were left in place.
+
+Implementation results: pending for every work order. Internal docs updated; public docs are scheduled with implemented behavior, not published as speculative support claims.
