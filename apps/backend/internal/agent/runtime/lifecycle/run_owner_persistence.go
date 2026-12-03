@@ -14,17 +14,22 @@ const runExecutionOwnerMetadataKey = "execution_owner"
 // Runtime inventory and executor correlation use the durable owner's session.
 // AgentExecution.SessionID remains exclusively a task-session identity.
 func executionInventorySessionID(execution *AgentExecution) string {
-	if execution.Owner.Kind == ExecutionOwnerRun {
-		return execution.Owner.RunSessionID
-	}
-	return execution.SessionID
+	return execution.Owner.inventoryID(execution.SessionID)
 }
 
 func launchInventorySessionID(req *LaunchRequest) string {
-	if req.Owner.Kind == ExecutionOwnerRun {
-		return req.Owner.RunSessionID
+	return req.Owner.inventoryID(req.SessionID)
+}
+
+func (owner ExecutionOwner) inventoryID(sessionID string) string {
+	switch owner.Kind {
+	case ExecutionOwnerRun:
+		return owner.RunSessionID
+	case ExecutionOwnerErrand:
+		return "errand:" + owner.ErrandID + ":" + owner.AttemptID
+	default:
+		return sessionID
 	}
-	return req.SessionID
 }
 
 // StopRunOwnerForRecovery proves the predecessor has stopped using its durable

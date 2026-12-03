@@ -1588,7 +1588,9 @@ func (m *Manager) launchBuildExecutorRequest(ctx context.Context, executionID st
 	// the stable owner across agentctl replacement; the environment fallback is
 	// only for callers that do not provide a session identity.
 	journalOwnerID := reqWithWorktree.SessionID
-	if journalOwnerID == "" {
+	if reqWithWorktree.Owner.Kind == ExecutionOwnerErrand {
+		journalOwnerID = launchInventorySessionID(reqWithWorktree)
+	} else if journalOwnerID == "" {
 		journalOwnerID = reqWithWorktree.TaskEnvironmentID
 	}
 

@@ -95,4 +95,32 @@ The task SQL projector's task-session join, shared-environment journal fallback,
 
 ## Results
 
-Pending. Record the public start/get/cancel receipts, exact base/head, worker and sibling identities, touched paths, zero-projection counters, positive stop evidence and continuing sibling writes. Map pause/stop, ownership transfer, duplicate starts and concurrent workers to their ACs; restart and lost-return scenarios belong to Task 02. No Task 02 execution until this gate passes.
+**Blocked on Linux writer containment, 2026-12-03.** Keep orders 02–04 on hold and the ownership ADR proposed. The standalone stop call succeeded in the provider probe. Its durable process identity covered the bridge's group, while the tool writer ran in a separate OS session and group. The approved stop contract requires an out-of-group writer to leave cancellation unconfirmed.
+
+The clean dedicated branch `feature/prove-errands-on-a-d-y9s` matched the parent at `77f572ab9f307c3b28bca46af67d8d7bb902c045`. `git merge-base --is-ancestor 68573ca360 HEAD` passed. `git fetch --no-tags upstream main` and `git merge-base HEAD upstream/main` confirmed canonical base `b581c31ac5704552f80f7d189e5fff72d3b32e9b`. Order 01 has no preceding implementation order.
+
+**Contracts on this base.** Lifecycle coalesces launches by task session. With an empty session, the executor request uses the environment for its journal. The executor checks retired environments and canonical repository rows in `validateReuseEnvironmentInventoryWithIdentity`. The ordinary durable SQL projector joins task sessions. Managed-input admission fingerprints an occurrence against the exact task, session and incarnation, then inserts the queue item and receipt in one transaction. These seams still require owner-aware admission, attachment and return work.
+
+**Partial implementation.** Two typed worker attempts sharing an environment now receive separate journal and inventory keys at executor request creation. The initial focused test failed on an empty inventory identity. Its passing successor checks both executor request fields and the bound inventory key. The focused race run also passed for the existing Office registration and task-session journal cases. This is a prerequisite for AC-TASKS-ERRANDS-002.3. SQL output projection and public admission remain pending.
+
+**Provider evidence for AC-TASKS-ERRANDS-005.1.** On Linux x86_64, an isolated standalone instance launched `@agentclientprotocol/codex-acp` 2.12.1, bundled `codex-cli` 0.172.0, using ACP stdio and model `gpt-6.1-sol`. The real agent ran `sh fixture.sh & wait` in a temporary directory. The fixture held its output file open while writing. The test identified that shell through its open descriptor under host `/proc`, sampled the live delivery descriptor, checked the prompt was still active and stopped the exact instance.
+
+- Instance `c24d155e-e8ca-4f07-94d5-6f9e89986712`, native session `01a23972-693f-7060-9fad-0f908beeba35`. Recorded agent PID/PGID `3533173`, SID `3532818`. Writer PID `3534483`, PGID/SID `3534460`.
+- `StopInstance` returned nil. The writer PID disappeared and its fixture had 10 bytes at stop. The live test exited 1 on group coverage. An earlier instrumented run observed the intervening Codex sandbox processes and the same separation. The fixture itself performs no session or group changes.
+- The Linux delivery descriptor exposes the bridge process identity. Linux agentctl teardown checks that process group. Observing this particular writer exit from the test cannot establish production evidence for every provider-owned writer. An independent containment or provider job proof needs a design decision before work resumes.
+
+**Reproduction and checks.** From the repository root, the provider command below requires the real bridge on PATH and valid credentials. The recorded run installed the pinned bridge in a temporary npm prefix because the existing PATH supplied version 2.7.0. For a fresh run, replace the temporary root in both commands with an empty disposable directory. No installed Errands implementation participated.
+
+```bash
+mkdir -p /tmp/kandev-order01-jjj7c7ck/bridge
+(cd /tmp/kandev-order01-jjj7c7ck/bridge && env -u npm_config_allow_scripts NPM_CONFIG_USERCONFIG=/dev/null npm install --ignore-scripts --no-audit --no-fund @agentclientprotocol/codex-acp@2.12.1)
+(cd apps/backend && go test -trimpath ./internal/agent/runtime/lifecycle -run '^TestErrandJournalOwner$' -count=1)
+(cd apps/backend && PATH="/tmp/kandev-order01-jjj7c7ck/bridge/node_modules/.bin:$PATH" KANDEV_ERRAND_LIVE_AGENT=codex-acp go test -trimpath ./internal/agentctl/server/instance -run '^TestErrandCodexWriterContainment$' -count=1 -v)
+(cd apps/backend && go test -trimpath -race ./internal/agent/runtime/lifecycle -run '^Test(ErrandJournalOwner|RunOwnerRegistrationPersistsWithoutTaskSession|PrepareExecutionCreateRequestRetainsSessionJournalOwnership)$' -count=1)
+bash scripts/lint-go-changed apps/backend/internal/agent/runtime/lifecycle/errand_owner_test.go apps/backend/internal/agent/runtime/lifecycle/manager_launch.go apps/backend/internal/agent/runtime/lifecycle/run_owner_persistence.go apps/backend/internal/agent/runtime/lifecycle/types.go apps/backend/internal/agentctl/server/instance/errand_writer_linux_test.go
+git diff --check
+```
+
+The journal test passed, the containment assertion failed as recorded, and the three-case race run passed. Changed-package lint timed out while loading packages alongside the cold race build. Repeating the same lint command with `GOMAXPROCS=4 GOMEMLIMIT=4GiB` after the build passed. `git diff --check` passed.
+
+**Unqualified.** The probe used standalone agentctl and a temporary directory. The public Host Worktree fixture, configured profile selection, dirty-byte preservation with live parent/sibling progress, identified submission and isolated SQL projection, canonical report and admission receipt, zero ordinary projections, authorization, duplicate start, late allocation, ownership transfer and store conformance all remain open. No worker support claim or workflow advance follows from the probe.
