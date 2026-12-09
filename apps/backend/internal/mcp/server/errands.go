@@ -1,0 +1,42 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+
+	ws "github.com/kandev/kandev/pkg/websocket"
+	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/mark3labs/mcp-go/server"
+)
+
+func (s *Server) registerErrandTools() {
+	for _, tool := range []struct{ name, action, description string }{
+		{"get_errand_kandev", ws.ActionMCPGetErrand, "Read this session's errand, terminal report and a bounded page of worker output."},
+		{"cancel_errand_kandev", ws.ActionMCPCancelErrand, "Request scoped cancellation of this session's errand. Partial edits may remain."},
+	} {
+		opts := []mcp.ToolOption{mcp.WithDescription(tool.description), mcp.WithString("errand_id", mcp.Required()), mcp.WithIdempotentHintAnnotation(true)}
+		if tool.action == ws.ActionMCPGetErrand {
+			opts = append(opts, mcp.WithReadOnlyHintAnnotation(true), mcp.WithNumber("after", mcp.Description("Exclusive output sequence")), mcp.WithNumber("limit", mcp.Description("Maximum frames (1 to 50)")))
+		}
+		s.mcpServer.AddTool(mcp.NewTool(tool.name, opts...), s.wrapHandler(tool.name, s.errandHandler(tool.action)))
+	}
+}
+
+func (s *Server) errandHandler(action string) server.ToolHandlerFunc {
+	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		id, err := req.RequireString("errand_id")
+		if err != nil {
+			return mcp.NewToolResultError("errand_id is required"), nil
+		}
+		payload := map[string]any{"errand_id": id}
+		if action == ws.ActionMCPGetErrand {
+			payload["after"] = req.GetInt("after", 0)
+			payload["limit"] = req.GetInt("limit", 0)
+		}
+		var result json.RawMessage
+		if err = s.backend.RequestPayload(ctx, action, payload, &result); err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		return mcp.NewToolResultText(string(result)), nil
+	}
+}

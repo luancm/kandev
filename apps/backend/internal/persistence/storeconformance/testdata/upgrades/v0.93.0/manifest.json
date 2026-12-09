@@ -434,6 +434,7 @@
     }
   ],
   "known_missing_required_stores": [
+    "errands",
     "agent-settings",
     "system-settings",
     "auth-hostnames",

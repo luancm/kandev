@@ -1572,6 +1572,9 @@ func startGatewayAndServe(
 		return false
 	}
 	log.Info("Orchestrator initialized")
+	if queue := orchestratorSvc.GetMessageQueue(); queue != nil && services.Errands != nil {
+		addCleanup(services.Errands.StartReturns(ctx, queue, orchestratorSvc.NotifyQueuedUserPrompt, log))
+	}
 
 	// ============================================
 	// OFFICE FEATURES + GLOBAL RUN SCHEDULING
