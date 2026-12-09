@@ -198,3 +198,24 @@ LD_LIBRARY_PATH="$pgfixture/image/usr/lib/x86_64-linux-gnu" "$pgfixture/image/us
 ```
 
 **Public gate held.** Production qualification still requires a disposable installation with manager authority exclusive to agentctl, protected placement of every enabled writer, and an authenticated exact-instance stop with closed placement, drained launch and an empty retained slice. The public start, dirty shared-checkout edit/report, and mid-edit writer cancellation with live parent and sibling progress still need end-to-end proof on that installation. The SQL fixtures establish persistence and admission behavior. They supply no live process-containment evidence. Order 01 remains in Work, the ADR remains proposed, and the four successors remain held.
+
+### Worker stream admission and permission evidence, December 9
+
+Commit `22bf8b2fa9` on `feature/prove-errands-on-a-d-y9s` connects the runtime event receiver to the SQL attempt store. Reconnect reads the committed attempt cursor and checks it against the peer's stream descriptor and retained range. A permission request commits a blocked intent and the frame supplying its evidence in one transaction. The attempt stays in `stopping` until the owner supplies a matching positive stop receipt.
+
+`TestErrandFrameCommitAndReplay` used SQLite, a fixture-reserved attempt and an HTTP test peer. It retained sequences 1 and 2, accepted identical replay, rejected a gap and a foreign submission, and observed sequence 2 acknowledged at the peer. The single pre-existing task session remained. The ordinary inbox, transcript and errand return table each contained zero rows. The regression initially left the permission request in `running`. The real Codex profile and live parent/sibling were not involved in this test.
+
+The following commands passed from the checkout root. The private PostgreSQL 16.16 fixture served the cross-database errand tests and was stopped after verification.
+
+```bash
+pgfixture=$(cat /tmp/wo01-pg-ff68.path)
+(cd apps/backend && go test -trimpath ./internal/agent/runtime/lifecycle ./internal/errands -run 'TestErrand(FrameCommitAndReplay|AuthenticatedDispatch)$' -count=1)
+(cd apps/backend && "$pgfixture/test" go test -trimpath -race ./internal/agent/runtime/lifecycle ./internal/errands ./internal/backendapp -run 'Test.*(Errand|DeliveryPreflight|DurableDeliveryAck|RecoveryReplay|RequiredStoreBootstrapCompleteness)' -count=1)
+(cd apps/backend && go run -trimpath ./cmd/sqlguard ./internal && go build -trimpath -tags fts5 -o "$pgfixture/kandev" ./cmd/kandev)
+git diff --cached --name-only -- '*.go' | xargs -r env GOMAXPROCS=4 GOMEMLIMIT=4GiB bash scripts/lint-go-changed
+git diff --cached --check
+git diff --check
+LD_LIBRARY_PATH="$pgfixture/image/usr/lib/x86_64-linux-gnu" "$pgfixture/image/usr/lib/postgresql/16/bin/pg_ctl" -D "$pgfixture/data" -m fast -w stop
+```
+
+The outstanding qualification needs a disposable Linux installation where agentctl alone controls placement and stop for this worker. The parent owns that prerequisite. Remaining work includes the protected public start and exact stop integration, cleanup fencing against that owner, and both live dirty-checkout runs. The shared-account host still rejects public worker launch.
