@@ -12,6 +12,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/kandev/kandev/internal/agentctl/types"
+	"github.com/kandev/kandev/internal/agentctl/types/streams"
 	"github.com/kandev/kandev/internal/common/logger"
 	"github.com/kandev/kandev/internal/db"
 	"github.com/kandev/kandev/internal/errands"
@@ -133,9 +134,9 @@ func TestErrandOutputIsolation(t *testing.T) {
 		b := errands.Boundary{Manager: "fixture-manager", Boot: "fixture-boot", SliceInvocation: "fixture-slice", ServiceInvocation: "fixture-service", Device: 3, DirectoryInode: 21, EventsInode: 22}
 		require.NoError(t, f.store.Bind(ctx, a, b))
 		require.NoError(t, f.store.Start(ctx, a))
-		require.NoError(t, f.store.RecordFrame(ctx, a, 1, "assigned edit"))
-		require.NoError(t, f.store.RecordFrame(ctx, a, 1, "assigned edit"))
-		require.ErrorIs(t, f.store.RecordFrame(ctx, a, 3, "gap"), errands.ErrConflict)
+		require.NoError(t, f.store.RecordFrame(ctx, a, outputEvent(a, 1, "assigned edit")))
+		require.NoError(t, f.store.RecordFrame(ctx, a, outputEvent(a, 1, "assigned edit")))
+		require.ErrorIs(t, f.store.RecordFrame(ctx, a, outputEvent(a, 3, "gap")), errands.ErrConflict)
 		p := scope.ErrandPrincipal{ErrandID: a.ErrandID, AttemptID: a.ID, ExecutionID: a.ExecutionID, SubmissionID: a.SubmissionID, AllocationToken: a.Token}
 		report := types.ErrandReport{Outcome: "succeeded", Summary: "fixture edit", Evidence: []string{"fixture only"}}
 		foreign := p
@@ -345,11 +346,15 @@ func TestErrandIndependentAttemptsOnSameCheckout(t *testing.T) {
 		require.NoError(t, f.store.Start(ctx, a))
 		invalid := a
 		invalid.StreamID = other.StreamID
-		require.ErrorIs(t, f.store.RecordFrame(ctx, invalid, 1, "crossed"), errands.ErrUnavailable)
-		require.NoError(t, f.store.RecordFrame(ctx, a, 1, "first"))
-		require.ErrorIs(t, f.store.RecordFrame(ctx, a, 1, "replacement"), errands.ErrConflict)
+		require.ErrorIs(t, f.store.RecordFrame(ctx, invalid, outputEvent(invalid, 1, "crossed")), errands.ErrUnavailable)
+		require.NoError(t, f.store.RecordFrame(ctx, a, outputEvent(a, 1, "first")))
+		require.ErrorIs(t, f.store.RecordFrame(ctx, a, outputEvent(a, 1, "replacement")), errands.ErrConflict)
 		p, err := f.store.Read(ctx, f.origin, other.ErrandID, 0, 1)
 		require.NoError(t, err)
 		require.Empty(t, p.Output)
 	})
+}
+
+func outputEvent(a errands.Attempt, seq uint64, text string) streams.AgentEvent {
+	return streams.AgentEvent{Type: streams.EventTypeMessageChunk, Text: text, DeliveryStreamID: a.StreamID, DeliverySubmissionID: a.SubmissionID, DeliverySequence: seq}
 }

@@ -111,37 +111,3 @@ func (s *Store) ConfirmStop(ctx context.Context, p StopReceipt) error {
 	s.signalReturn()
 	return nil
 }
-
-func (s *Store) RecordFrame(ctx context.Context, a Attempt, seq int64, frame string) error {
-	if seq < 1 || len(frame) > 65536 {
-		return ErrConflict
-	}
-	return s.worker(ctx, a.ErrandID, a.ID, a.ExecutionID, a.Token, func(tx *sqlx.Tx, r record) error {
-		if r.StreamID != a.StreamID || r.SubmissionID != a.SubmissionID || r.Generation != a.Generation || r.EnvironmentID != a.EnvironmentID {
-			return ErrUnavailable
-		}
-		var last int64
-		if err := tx.GetContext(ctx, &last, tx.Rebind("SELECT cursor_seq FROM errand_attempts WHERE id=?"), a.ID); err != nil {
-			return err
-		}
-		if seq <= last {
-			var prior string
-			if err := tx.GetContext(ctx, &prior, tx.Rebind("SELECT frame FROM errand_events WHERE attempt_id=? AND stream_id=? AND sequence=?"), a.ID, a.StreamID, seq); err != nil {
-				return err
-			}
-			if prior != frame {
-				return ErrConflict
-			}
-			return nil
-		}
-		if seq != last+1 || r.Phase != "starting" {
-			return ErrConflict
-		}
-		_, err := tx.ExecContext(ctx, tx.Rebind("INSERT INTO errand_events(attempt_id,stream_id,sequence,frame) VALUES(?,?,?,?)"), a.ID, a.StreamID, seq, frame)
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errand_attempts SET cursor_seq=? WHERE id=?"), seq, a.ID)
-		return err
-	})
-}

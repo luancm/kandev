@@ -196,17 +196,21 @@ func (s *Store) RecordReport(ctx context.Context, p scope.ErrandPrincipal, repor
 		if p.SubmissionID != r.SubmissionID {
 			return ErrUnavailable
 		}
-		data, err := json.Marshal(report)
-		if err != nil {
-			return err
-		}
-		if r.Report == string(data) {
-			return nil
-		}
-		if r.State != "running" || r.Intent != "" {
-			return ErrConflict
-		}
-		_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state='stopping',intent=?,report=? WHERE id=?"), report.Outcome, string(data), r.ErrandID)
-		return err
+		return recordReportCandidate(ctx, tx, r, report)
 	})
+}
+
+func recordReportCandidate(ctx context.Context, tx *sqlx.Tx, r record, report types.ErrandReport) error {
+	data, err := json.Marshal(report)
+	if err != nil {
+		return err
+	}
+	if r.Report == string(data) {
+		return nil
+	}
+	if r.State != "running" || r.Intent != "" {
+		return ErrConflict
+	}
+	_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state='stopping',intent=?,report=? WHERE id=?"), report.Outcome, string(data), r.ErrandID)
+	return err
 }

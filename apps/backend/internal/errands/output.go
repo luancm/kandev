@@ -2,8 +2,13 @@ package errands
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"math"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/kandev/kandev/internal/agentctl/types"
+	"github.com/kandev/kandev/internal/agentctl/types/streams"
 )
 
 type Frame struct {
@@ -42,4 +47,78 @@ func (s *Store) Read(ctx context.Context, o Origin, id string, after int64, limi
 		return nil
 	})
 	return p, err
+}
+
+func (s *Store) RecordFrame(ctx context.Context, a Attempt, event streams.AgentEvent) error {
+	if event.DeliverySequence == 0 || event.DeliverySequence > math.MaxInt64 || event.DeliveryStreamID != a.StreamID || event.DeliverySubmissionID != a.SubmissionID {
+		return ErrConflict
+	}
+	seq := int64(event.DeliverySequence)
+	data, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
+	frame := string(data)
+	if len(frame) > 64<<10 {
+		return ErrConflict
+	}
+	return s.worker(ctx, a.ErrandID, a.ID, a.ExecutionID, a.Token, func(tx *sqlx.Tx, r record) error {
+		return appendOwnedFrame(ctx, tx, r, a, seq, frame, event.Type)
+	})
+}
+
+func appendOwnedFrame(ctx context.Context, tx *sqlx.Tx, r record, a Attempt, seq int64, frame, eventType string) error {
+	last, err := ownedFrameCursor(ctx, tx, r, a)
+	if err != nil {
+		return err
+	}
+	if seq <= last {
+		var prior string
+		if err := tx.GetContext(ctx, &prior, tx.Rebind("SELECT frame FROM errand_events WHERE attempt_id=? AND stream_id=? AND sequence=?"), a.ID, a.StreamID, seq); err != nil {
+			return err
+		}
+		if prior != frame {
+			return ErrConflict
+		}
+		return nil
+	}
+	if seq != last+1 || r.Phase != "starting" {
+		return ErrConflict
+	}
+	_, err = tx.ExecContext(ctx, tx.Rebind("INSERT INTO errand_events(attempt_id,stream_id,sequence,frame) VALUES(?,?,?,?)"), a.ID, a.StreamID, seq, frame)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errand_attempts SET cursor_seq=? WHERE id=?"), seq, a.ID)
+	if err != nil || eventType != streams.EventTypePermissionRequest || r.Intent != "" {
+		return err
+	}
+	return recordReportCandidate(ctx, tx, r, types.ErrandReport{
+		Outcome: "blocked", Summary: "The worker requested permission.",
+		Evidence:       []string{fmt.Sprintf("See output frame %d for the permission request.", seq)},
+		DecisionNeeded: "Review the requested action before starting another errand.",
+	})
+}
+
+func ownedFrameCursor(ctx context.Context, tx *sqlx.Tx, r record, a Attempt) (int64, error) {
+	if r.StreamID != a.StreamID || r.SubmissionID != a.SubmissionID || r.Generation != a.Generation || r.EnvironmentID != a.EnvironmentID {
+		return 0, ErrUnavailable
+	}
+	var last int64
+	err := tx.GetContext(ctx, &last, tx.Rebind("SELECT cursor_seq FROM errand_attempts WHERE id=?"), a.ID)
+	return last, err
+}
+
+// FrameCursor verifies attempt ownership and waits for durability before reconnect can release journal data.
+func (s *Store) FrameCursor(ctx context.Context, a Attempt) (uint64, error) {
+	var cursor int64
+	err := s.worker(ctx, a.ErrandID, a.ID, a.ExecutionID, a.Token, func(tx *sqlx.Tx, r record) error {
+		var err error
+		cursor, err = ownedFrameCursor(ctx, tx, r, a)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	return uint64(cursor), nil
 }

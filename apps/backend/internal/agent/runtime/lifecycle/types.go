@@ -578,7 +578,8 @@ const (
 // ExecutionOwner is immutable identity carried through launch and lifecycle
 // callbacks. Run-owned executions never need a synthetic task ID.
 type ExecutionOwner struct {
-	AllocationToken string `json:",omitempty"`
+	CheckoutGeneration int64  `json:",omitempty"`
+	AllocationToken    string `json:",omitempty"`
 
 	ErrandID       string `json:",omitempty"`
 	AttemptID      string `json:",omitempty"`

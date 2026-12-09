@@ -43,7 +43,7 @@ func TestErrandAuthenticatedDispatch(t *testing.T) {
 		require.NoError(t, f.store.BeginAllocation(ctx, a))
 		require.NoError(t, f.store.Bind(ctx, a, errands.Boundary{Manager: "fixture", Boot: "boot", SliceInvocation: "slice", ServiceInvocation: "service", Device: 1, DirectoryInode: 2, EventsInode: 3}))
 		require.NoError(t, f.store.Start(ctx, a))
-		require.NoError(t, f.store.RecordFrame(ctx, a, 1, "fixture write"))
+		require.NoError(t, f.store.RecordFrame(ctx, a, outputEvent(a, 1, "fixture write")))
 		got := call(pctx, ws.ActionMCPGetErrand, req)
 		require.Contains(t, string(got.Payload), "fixture write")
 		require.NotContains(t, string(got.Payload), a.Token)

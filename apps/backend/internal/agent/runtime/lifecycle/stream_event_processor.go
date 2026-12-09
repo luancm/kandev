@@ -162,7 +162,7 @@ func (p *streamEventProcessor) handleEvent(batch *streamEventBatch, event agentc
 	if err != nil {
 		return err
 	}
-	if prepared.duplicate {
+	if prepared.duplicate || prepared.errandHandled {
 		p.manager.scheduleDurableDeliveryAck(p.execution, p.client, prepared.event)
 		p.progress.completed(1)
 		return nil
@@ -277,7 +277,7 @@ func (sm *StreamManager) processPreparedAgentEvent(
 	prepared preparedAgentEvent,
 	startupGeneration uint64,
 ) error {
-	if prepared.duplicate {
+	if prepared.duplicate || prepared.errandHandled {
 		if !prepared.skipAcknowledgement {
 			sm.scheduleDurableDeliveryAck(execution, client, prepared.event)
 		}
