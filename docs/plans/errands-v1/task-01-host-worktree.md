@@ -161,4 +161,7 @@ python3 ../evidence/wo01-report-20261209/provider_report.py
 git diff --check
 ```
 
-The live provider receipt is in `../evidence/wo01-report-20261209/provider-c1fe52e71d04195b0d3c6bcc.json`. The protected service launch in that receipt is test instrumentation. The public gate remains open.
+The live provider receipt is in `../evidence/wo01-report-20261209/provider-c1fe52e71d04195b0d3c6bcc.json`. The protected service launch in that receipt is test instrumentation. Public qualification remains pending and the four successors stay held.
+
+
+**Control authority review.** The report-channel commit is `8134725142`. The user manager accepted ordinary disposable-unit operations issued by this Kandev task and, independently, by the parent task. Worker-only sandbox restrictions isolate the qualified worker from that manager. The published observations do not establish that agentctl alone has placement authority relative to ordinary same-account host sessions. The parent has the scope decision for the proposed ADR. If those sessions are outside the trust boundary, the host needs an independently enforced management principal. Public admission stays closed pending disposition. See `../evidence/wo01-report-20261209/result.md` for the tested alternatives, host observations and verification boundary.
