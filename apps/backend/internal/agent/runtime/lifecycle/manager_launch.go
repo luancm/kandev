@@ -1591,7 +1591,7 @@ func (m *Manager) launchBuildExecutorRequest(ctx context.Context, executionID st
 	journalOwnerID := reqWithWorktree.SessionID
 	if reqWithWorktree.Owner.Kind == ExecutionOwnerErrand {
 		owner := reqWithWorktree.Owner
-		errandAttempt = &agentctltypes.ErrandAttempt{ErrandID: owner.ErrandID, AttemptID: owner.AttemptID, AllocationToken: owner.AllocationToken}
+		errandAttempt = &agentctltypes.ErrandAttempt{ErrandID: owner.ErrandID, AttemptID: owner.AttemptID, AllocationToken: owner.AllocationToken, SubmissionID: reqWithWorktree.InitialDeliverySubmissionID}
 		journalOwnerID = launchInventorySessionID(reqWithWorktree)
 	} else if journalOwnerID == "" {
 		journalOwnerID = reqWithWorktree.TaskEnvironmentID

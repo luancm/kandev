@@ -139,3 +139,26 @@ git diff --check
 ```
 
 The focused regression passed after the change. All five named race cases passed, changed-file lint reported zero issues, and the diff check passed.
+
+### Allocation-bound receiver and report transport, December 9
+
+On `feature/prove-errands-on-a-d-y9s`, commit `5717151313` threads the allocation through standalone instance creation, selects the ACP v1 worker receiver and denies host filesystem and terminal operations. The receiver regression first observed a successful host fixture read by the restricted receiver. The lifecycle regression first observed an absent allocation binding, and the instance policy regression first observed ACP v2 selection. All three passed after implementation. The ordinary client still read the fixture.
+
+The next API regression initially returned the two ordinary Kandev endpoints. The API was injecting them after process-level filtering. A bound worker now advertises one completion registry with an attempt-specific bearer. A different attempt's bearer is rejected. The backend stream is restricted to that action and its initial submission. The stream regression initially dispatched an ordinary task action, then a later submission, before the corresponding checks were implemented.
+
+A separate real-provider experiment used the pinned ACP bridge 2.12.1, bundled CLI 0.172.0 and `gpt-6.1-sol[low]` in a temporary protected service with a read-only managed policy authorizing one reporting URL. Its data-only fixture received one authenticated initialize, tools/list and tools/call, with the expected report and no permission prompt. The provider selected workspace agent mode. Both owned units were inactive after cleanup. Two earlier runs stopped at unnecessary legacy model selection. The successful run checked the provider's effective model option. The fixture did not implement SQL admission or parent return.
+
+Commands from the checkout root:
+
+```bash
+(cd apps/backend && go test -trimpath ./internal/agent/runtime/lifecycle ./internal/agentctl/server/process ./internal/agentctl/server/adapter/transport/acp -run '^Test(ErrandJournalOwner|ErrandReceiverDeniesHostTools|ErrandInstancePolicy)$' -count=1)
+(cd apps/backend && go test -trimpath -race ./internal/agent/runtime/lifecycle ./internal/agentctl/server/process ./internal/agentctl/server/adapter/transport/acp ./internal/agentctl/server/instance ./internal/agentctl/server/config ./internal/agent/runtime/agentctl -run 'Test.*(Errand|InstanceOverrides|ACPV2|ManagedToolPolicy)' -count=1)
+(cd apps/backend && go test -trimpath ./internal/agentctl/server/api -run '^TestErrandReportSurface$' -count=1)
+(cd apps/backend && go test -trimpath ./internal/agent/runtime/lifecycle -run '^TestErrandStreamToolPolicy$' -count=1)
+(cd apps/backend && go test -trimpath -race ./internal/agent/runtime/lifecycle ./internal/agentctl/server/api ./internal/agentctl/server/process ./internal/mcp/scope -run 'Test.*(Errand|MCPHandlerFor|SessionMCPServers|MCPRoutesPreserve)' -count=1)
+git ls-files -m -o --exclude-standard -- apps/backend | xargs -r env GOMAXPROCS=4 GOMEMLIMIT=4GiB bash scripts/lint-go-changed
+python3 ../evidence/wo01-report-20261209/provider_report.py
+git diff --check
+```
+
+The live provider receipt is in `../evidence/wo01-report-20261209/provider-c1fe52e71d04195b0d3c6bcc.json`. The protected service launch in that receipt is test instrumentation. The public gate remains open.

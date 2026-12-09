@@ -11,8 +11,8 @@ import (
 
 // @covers AC-TASKS-ERRANDS-005.1
 func TestErrandInstancePolicy(t *testing.T) {
-	binding := types.ErrandAttempt{ErrandID: "errand", AttemptID: "one", AllocationToken: "allocation"}
-	cfg, err := (&config.Config{}).NewInstanceConfig(43210, &config.InstanceOverrides{InstanceID: "execution", ErrandAttempt: &binding, AgentType: "codex-acp", Protocol: agent.ProtocolACP})
+	binding := types.ErrandAttempt{ErrandID: "errand", AttemptID: "one", AllocationToken: "allocation", SubmissionID: "submission"}
+	cfg, err := (&config.Config{}).NewInstanceConfig(43210, &config.InstanceOverrides{InstanceID: "execution", ScopedMCPRoutes: true, ErrandAttempt: &binding, AgentType: "codex-acp", Protocol: agent.ProtocolACP})
 	require.NoError(t, err)
 	require.Equal(t, binding, *cfg.ErrandAttempt)
 	binding.AttemptID = "later"
@@ -25,8 +25,11 @@ func TestErrandInstancePolicy(t *testing.T) {
 	require.False(t, m.adapterAutoApprove())
 	servers, err := m.MCPServersForSession([]types.McpServer{{Name: "ordinary"}})
 	require.NoError(t, err)
-	require.Empty(t, servers)
+	require.Len(t, servers, 1)
+	require.Equal(t, "errand_report", servers[0].Name)
 	configured, err := m.adapterMCPServers()
 	require.NoError(t, err)
-	require.Empty(t, configured)
+	require.Len(t, configured, 1)
+	require.Equal(t, servers[0].URL, configured[0].URL)
+	require.Equal(t, servers[0].Headers, configured[0].Headers)
 }
