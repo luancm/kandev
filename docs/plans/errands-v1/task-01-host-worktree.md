@@ -165,3 +165,36 @@ The live provider receipt is in `../evidence/wo01-report-20261209/provider-c1fe5
 
 
 **Control authority review.** The report-channel commit is `8134725142`. The user manager accepted ordinary disposable-unit operations issued by this Kandev task and, independently, by the parent task. Worker-only sandbox restrictions isolate the qualified worker from that manager. The published observations do not establish that agentctl alone has placement authority relative to ordinary same-account host sessions. The parent has the scope decision for the proposed ADR. If those sessions are outside the trust boundary, the host needs an independently enforced management principal. Public admission stays closed pending disposition. See `../evidence/wo01-report-20261209/result.md` for the tested alternatives, host observations and verification boundary.
+
+### Independent SQL owner and exact-origin return, December 9
+
+Implementation commit `409d0937d5` on `feature/prove-errands-on-a-d-y9s` adds the SQL attempt, attachment, event and return owner, authenticated parent get/cancel and submission-bound report ingestion. The lifecycle gate still denies public launch. The parent confirmed that ordinary sessions on this shared account remain outside the management trust boundary.
+
+The deterministic integration tests used the production repositories, MCP dispatcher, admission transaction and a disposable SQLite database or PostgreSQL 16.16 schema. The two task-session rows, principals, output and stop observations came from fixtures. Concurrent reservations returned one attempt. Reusing the request ID with different content conflicted. An active attachment prevented a generation change. A late allocation after cancellation could bind its precise identity, but its prompt could not start. SQL rejected reuse of a slice invocation by another attempt. Replaying a frame with different bytes, a sibling's cancellation, a foreign report submission and a changed stop receipt were all rejected.
+
+For a successful fixture report each engine had one canonical message at `task/parent/inc-parent`, one identified managed-input receipt and its corresponding queue admission. Each retained its two original task-session rows and had zero ordinary worker messages. A forced transcript-ID collision rolled the entire admission back. Replaying after a successful admission preserved the IDs. A separate process committed a fixture cancellation receipt and exited. Its successor read it from the database, accepted an exact replay and rejected a different events inode. A fresh return worker also resumed a pending return and notified its exact origin.
+
+| Database | Errand | Canonical parent message | Managed-input receipt |
+| --- | --- | --- | --- |
+| SQLite | `d3f52800-9830-4aed-8212-205af5d5b90e` | `a8774df2-1be0-44c7-8925-8ef4a01f5c92` | `bb707a70-bbe5-4a43-96bd-85aafd640ac3` |
+| PostgreSQL | `c0977f2e-56cb-401c-a008-3bb8b831501f` | `e802a0e2-9b98-4081-8310-ba85bcea5ba3` | `8079470a-aadd-464c-b7d2-7142783440f9` |
+
+The commands below ran from the checkout root. The fixture wrapper sets `KANDEV_TEST_POSTGRES_DSN` to a private Unix socket in its own directory. Each PostgreSQL test creates an isolated schema. The tests, backend build, SQL guard, Go lint and diff checks passed. The full adjacent MCP run initially exposed two obsolete tool counts. After updating them to include get/cancel and checking that start remains absent, the full server suite passed. Sanitized fixture evidence is in `../evidence/wo01-sql-20261209/sql-fixtures.txt` relative to the dedicated checkout.
+
+```bash
+pgfixture=$(cat /tmp/wo01-pg-ff68.path)
+(cd apps/backend && "$pgfixture/test" go test -trimpath -race ./internal/errands/... ./internal/backendapp ./internal/agent/runtime/lifecycle ./internal/orchestrator/executor ./internal/orchestrator/messagequeue -run 'Test.*(Errand|RunSession|RunOwner|ManagedInput|WorkspaceReuse|RequiredStore|RegisterMCP)' -count=1 -v)
+(cd apps/backend && "$pgfixture/test" go test -trimpath -race ./internal/persistence/storeconformance ./internal/persistence/requiredstores -count=1)
+(cd apps/backend && "$pgfixture/test" go test -trimpath -race ./internal/persistence/storeconformance -run '^TestStoreConformance$/.*/errands' -count=1 -v)
+(cd apps/backend && "$pgfixture/test" go test -trimpath -race ./internal/mcp/handlers ./internal/mcp/profile ./internal/mcp/server ./internal/orchestrator/messagequeue -count=1)
+(cd apps/backend && "$pgfixture/test" go test -trimpath -race ./internal/mcp/server -count=1)
+(cd apps/backend && "$pgfixture/test" go test -trimpath -race ./internal/backendapp -run 'Test.*(RequiredStore|RegisterMCP|OrchestratorAndAutomationConsumers)' -count=1)
+(cd apps/backend && go run -trimpath ./cmd/sqlguard ./internal)
+(cd apps/backend && go build -trimpath -tags fts5 -o "$pgfixture/kandev" ./cmd/kandev)
+git diff --cached --name-only -- '*.go' | xargs -r env GOMAXPROCS=4 GOMEMLIMIT=4GiB bash scripts/lint-go-changed
+git diff --cached --check
+git diff --check
+LD_LIBRARY_PATH="$pgfixture/image/usr/lib/x86_64-linux-gnu" "$pgfixture/image/usr/lib/postgresql/16/bin/pg_ctl" -D "$pgfixture/data" -m fast -w stop
+```
+
+**Public gate held.** Production qualification still requires a disposable installation with manager authority exclusive to agentctl, protected placement of every enabled writer, and an authenticated exact-instance stop with closed placement, drained launch and an empty retained slice. The public start, dirty shared-checkout edit/report, and mid-edit writer cancellation with live parent and sibling progress still need end-to-end proof on that installation. The SQL fixtures establish persistence and admission behavior. They supply no live process-containment evidence. Order 01 remains in Work, the ADR remains proposed, and the four successors remain held.
