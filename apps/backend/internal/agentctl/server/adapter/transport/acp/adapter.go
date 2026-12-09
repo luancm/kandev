@@ -708,6 +708,17 @@ func (a *Adapter) Connect(stdin io.Writer, stdout io.Reader) error {
 	return nil
 }
 
+func (a *Adapter) sessionClient() acp.Client {
+	if a.cfg.DenyHostTools {
+		return errandReceiver{errandSessionEvents: a.acpClient}
+	}
+	var sessionClient acp.Client = a.acpClient
+	if a.agentID == cursorAgentID {
+		sessionClient = cursorSessionClient{Client: a.acpClient, adapter: a}
+	}
+	return sessionClient
+}
+
 // Initialize establishes the ACP connection with the agent subprocess.
 // The subprocess should already be running (started by process.Manager).
 func (a *Adapter) Initialize(ctx context.Context) error {
@@ -739,12 +750,8 @@ func (a *Adapter) Initialize(ctx context.Context) error {
 		connectionOptions = append(connectionOptions,
 			acp.WithAllowedExtensionNotifications(copilotSessionEventMethod))
 	}
-	var sessionClient acp.Client = a.acpClient
-	if a.agentID == cursorAgentID {
-		sessionClient = cursorSessionClient{Client: a.acpClient, adapter: a}
-	}
 	a.acpConn = acpclient.NewClientSideConnectionWithLogger(
-		sessionClient,
+		a.sessionClient(),
 		a.stdin,
 		a.stdout,
 		slog.Default().With("component", "acp-conn"),

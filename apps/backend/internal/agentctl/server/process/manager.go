@@ -2633,6 +2633,7 @@ func (m *Manager) buildAdapterConfig() error {
 		WorkDir:                    m.cfg.WorkDir,
 		ClaudeConfigDir:            claudeConfigDirFromLaunch(m.cfg.AgentType, m.cfg.AgentEnv, m.cfg.StripEnv),
 		AutoApprove:                m.adapterAutoApprove(),
+		DenyHostTools:              m.cfg.ErrandAttempt != nil,
 		McpServers:                 mcpServers,
 		ProjectMCPDelivery:         projectDelivery.Clone(),
 		AgentID:                    m.cfg.AgentType, // From registry (e.g., "auggie", "amp", "claude-code")
@@ -4643,6 +4644,8 @@ func (m *Manager) handlePermissionRequest(ctx context.Context, req *adapter.Perm
 	// branch. Coordinator, managed-MCP, and blanket auto-approval would
 	// otherwise select an offered allow option, which is the user's answer.
 	switch {
+	case m.cfg.ErrandAttempt != nil:
+		// Forward the interaction to its owner to record a blocked candidate.
 	case req.HumanInput:
 		// Wait for the person. Nothing below may answer this request.
 	case m.cfg.McpMode == mcpmode.Coordinator:
@@ -4671,7 +4674,7 @@ func (m *Manager) handlePermissionRequest(ctx context.Context, req *adapter.Perm
 	// only its allowlist above decides, and anything else waits for a person.
 	// A human question never takes any automatic approval at all.
 	var autoApproveOption *adapter.PermissionOption
-	if !req.HumanInput && m.cfg.McpMode != mcpmode.Coordinator {
+	if !req.HumanInput && m.cfg.ErrandAttempt == nil && m.cfg.McpMode != mcpmode.Coordinator {
 		var response *adapter.PermissionResponse
 		if autoApproveOption, response = m.nonCoordinatorAutoApproval(req); response != nil {
 			return response, nil

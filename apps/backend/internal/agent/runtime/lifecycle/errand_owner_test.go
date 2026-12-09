@@ -14,13 +14,18 @@ func TestErrandJournalOwner(t *testing.T) {
 	mgr.executorRegistry = NewExecutorRegistry(mgr.logger)
 	mgr.executorRegistry.Register(backend)
 	for _, attempt := range []string{"attempt-one", "attempt-two"} {
-		owner := ExecutionOwner{Kind: ExecutionOwnerErrand, ErrandID: "reader", AttemptID: attempt}
+		owner := ExecutionOwner{Kind: ExecutionOwnerErrand, ErrandID: "reader", AttemptID: attempt, AllocationToken: "allocation-" + attempt}
 		want := "errand:reader:" + attempt
 		req := &LaunchRequest{Owner: owner, TaskEnvironmentID: "shared-checkout", ExecutorType: "local_pc", EnvironmentFinalized: true}
 		created, _, _, err := mgr.launchBuildExecutorRequest(t.Context(), attempt, req, &testAgent{id: "agent"}, nil, "", "", "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
+		control := buildStandaloneCreateInstanceRequest(created, nil, "codex-acp", true, false, true, false, nil)
+		require.NotNil(t, control.ErrandAttempt)
+		require.Equal(t, owner.ErrandID, control.ErrandAttempt.ErrandID)
+		require.Equal(t, owner.AttemptID, control.ErrandAttempt.AttemptID)
+		require.Equal(t, owner.AllocationToken, control.ErrandAttempt.AllocationToken)
 		if created.DurableJournalOwnerID != want {
 			t.Fatalf("journal owner = %q, want %q", created.DurableJournalOwnerID, want)
 		}

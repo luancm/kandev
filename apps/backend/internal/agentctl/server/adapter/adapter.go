@@ -367,6 +367,7 @@ type McpServerConfig struct {
 
 // Config holds configuration for creating adapters
 type Config struct {
+	DenyHostTools bool
 	// ACPProtocolVersion requests a specific wire version for an ACP launch.
 	// Zero uses the legacy v1 transport.
 	ACPProtocolVersion uint16
@@ -492,6 +493,7 @@ func (c *Config) ToSharedConfig() *shared.Config {
 		AuthPolicy:                 c.AuthPolicy,
 		PromptSuggestions:          c.PromptSuggestions,
 		CopilotNativeSessionEvents: c.CopilotNativeSessionEvents,
+		DenyHostTools:              c.DenyHostTools,
 	}
 }
 

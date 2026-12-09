@@ -261,7 +261,8 @@ type McpServerConfig struct {
 // InstanceConfig holds configuration for a single agent instance.
 // This is passed to the process manager and API server.
 type InstanceConfig struct {
-	PreferACPV2 bool
+	ErrandAttempt *agentctltypes.ErrandAttempt
+	PreferACPV2   bool
 	// HomeDir is the resolved Kandev root for this agentctl process. Private
 	// launch files are created beneath it, never inside the workspace.
 	HomeDir string `json:"-"`
@@ -810,6 +811,10 @@ func applyOverrides(cfg *InstanceConfig, overrides *InstanceOverrides) {
 	}
 	cfg.ScopedMCPRoutes = overrides.ScopedMCPRoutes
 	cfg.ScopedInstanceAuth = overrides.ScopedInstanceAuth
+	if overrides.ErrandAttempt != nil {
+		attempt := *overrides.ErrandAttempt
+		cfg.ErrandAttempt = &attempt
+	}
 	if overrides.Protocol != "" {
 		cfg.Protocol = overrides.Protocol
 	}
@@ -933,6 +938,7 @@ func applyApprovalOverrides(cfg *InstanceConfig, overrides *InstanceOverrides) {
 
 // InstanceOverrides allows overriding default values when creating an instance
 type InstanceOverrides struct {
+	ErrandAttempt                *agentctltypes.ErrandAttempt
 	InstanceID                   string
 	ScopedMCPRoutes              bool
 	ScopedInstanceAuth           bool

@@ -156,6 +156,9 @@ func (m *Manager) CreateInstance(ctx context.Context, req *CreateRequest) (*Crea
 	if req == nil {
 		return nil, errors.New("create instance request is required")
 	}
+	if req.ErrandAttempt != nil {
+		return nil, errors.New("errand writer containment is unavailable")
+	}
 	protocol := req.Protocol
 	if protocol == "" {
 		protocol = string(m.config.Defaults.Protocol)
@@ -395,6 +398,7 @@ func (m *Manager) buildInstanceOverrides(id string, req *CreateRequest, agentCmd
 	autoStart := req.AutoStart
 	return &config.InstanceOverrides{
 		InstanceID:                   id,
+		ErrandAttempt:                req.ErrandAttempt,
 		ScopedMCPRoutes:              req.ScopedMCPRoutes,
 		ScopedInstanceAuth:           req.ScopedInstanceAuth,
 		Protocol:                     agent.Protocol(req.Protocol),

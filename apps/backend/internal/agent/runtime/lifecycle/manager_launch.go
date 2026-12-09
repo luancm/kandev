@@ -1587,8 +1587,11 @@ func (m *Manager) launchBuildExecutorRequest(ctx context.Context, executionID st
 	// sharing one task environment must have separate files. A session remains
 	// the stable owner across agentctl replacement; the environment fallback is
 	// only for callers that do not provide a session identity.
+	var errandAttempt *agentctltypes.ErrandAttempt
 	journalOwnerID := reqWithWorktree.SessionID
 	if reqWithWorktree.Owner.Kind == ExecutionOwnerErrand {
+		owner := reqWithWorktree.Owner
+		errandAttempt = &agentctltypes.ErrandAttempt{ErrandID: owner.ErrandID, AttemptID: owner.AttemptID, AllocationToken: owner.AllocationToken}
 		journalOwnerID = launchInventorySessionID(reqWithWorktree)
 	} else if journalOwnerID == "" {
 		journalOwnerID = reqWithWorktree.TaskEnvironmentID
@@ -1641,6 +1644,7 @@ func (m *Manager) launchBuildExecutorRequest(ctx context.Context, executionID st
 		launchWrapper = m.profileLaunchWrapper(profileInfo, agentConfig.ID())
 	}
 	execReq := &ExecutorCreateRequest{
+		ErrandAttempt:                    errandAttempt,
 		InstanceID:                       executionID,
 		IsPassthrough:                    reqWithWorktree.IsPassthrough,
 		CausingRunID:                     reqWithWorktree.CausingRunID,
