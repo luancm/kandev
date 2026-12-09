@@ -2634,6 +2634,10 @@ func (m *Manager) launchInternal(ctx context.Context, req *LaunchRequest) (*Agen
 }
 
 func (m *Manager) admitExecutionOwner(ctx context.Context, req *LaunchRequest) error {
+	if req != nil && req.Owner.Kind == ExecutionOwnerErrand {
+		// Owner admission cannot attest the standalone executor's checkout writers.
+		return errors.New("errand writer containment is unavailable")
+	}
 	if req == nil || req.Owner.Kind != ExecutionOwnerRun {
 		return nil
 	}
