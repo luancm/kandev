@@ -1,7 +1,7 @@
 ---
 id: "04-regression-and-scaling"
 title: "Verify upgrades, ordinary paths and bounded history"
-status: in_progress
+status: implemented
 wave: 5
 depends_on:
   - "02-recovery-and-return"
@@ -103,7 +103,7 @@ The populated upgrade fixture reopens each store twice. Both stores retain the u
 
 The keyed task-output measurements used a fixed active attempt with 10,000 frames and separately seeded completed Errands. At completed counts 0, 1,000, and 10,000, the 50-row response was 4,145 bytes and the 200-row response was 16,398 bytes on both stores. The oversized escaped fixture produced three chunks and 55,588 response bytes at both limits, with a cursor into the same frame. Visible parent summary batches held 1, 20, and 20 records and used 120, 1,840, and 1,840 bytes. SQLite used the attempt/stream/sequence primary-key range search. PostgreSQL used the same key with 51 and 201 actual SQL rows at limits 50 and 200, respectively, including lookahead. The browser requests 20 output items in ordinary use. The browser measurement fixture requests 50 and 200 through the same endpoint and renders that response using the existing detail surface.
 
-The equivalent SQLite and PostgreSQL ordinary fixtures on matched main and the candidate used two queries and 1,018 serialized bytes for session tabs, two queries and 1,687 bytes for session-summary observations, and one query and 351 bytes for the task detail DTO. Payload hashes, SQLite query plans, and PostgreSQL scan nodes and actual row counts matched after pinning the task timestamps at fixture setup. This observes the repository and DTO boundary. Full ordinary boot is checked separately.
+The equivalent SQLite and PostgreSQL ordinary fixtures on matched main and the candidate used two queries and 1,018 serialized bytes for session tabs, two queries and 1,687 bytes for session-summary observations, and one query and 351 bytes for the task detail DTO. Payload hashes, SQLite query plans, and PostgreSQL scan nodes and actual row counts matched after pinning the task timestamps at fixture setup. A SQLite boot comparison through the actual task boot graph used 73 statements and serialized 7,145 bytes on each ref. Payloads matched after normalizing only fixture-generated workspace and summary metadata.
 
 SQLite scan-status replayed the production keyset statement with the SQLite 3.51.1 amalgamation and measured 51 and 201 index visits. PostgreSQL EXPLAIN ANALYZE measured the same key counts. The lookahead carries only a key. At those limits, exact-key payload reads return 50 and 200 rows with 1,050 and 4,200 display bytes respectively, with no transfer of canonical frame data. The Chromium fixture used tool rows and hydrated one record per returned item. It hydrated 1 parent summary at zero completed Errands and up to 11 at nonzero sizes, within the 20-entry visible batch.
 
@@ -118,3 +118,20 @@ The original host build and its isolated retry both terminated with exit 143 in 
 The live Codex ACP 2.12.1 qualification used bundled Codex CLI 0.172.0 with `gpt-6.1-sol` over ACP stdio on Linux 7.0.12-1-pve x86_64 with cgroup v2. It passed in 273.75 seconds. Worker/parent/sibling files measured 152/120/332 bytes at confirmed stop and 152/136/348 two seconds later. The assigned edit, unrelated dirty bytes, and exact-origin report and admission IDs survived the backend restart. The independent fixture for unavailable placement refused the errand with zero instance starts and still admitted an ordinary task session. See `../evidence/wo04/provider-final.log`.
 
 The full two-store Errand suite passed in 94.243 seconds and store conformance passed in 212.232 seconds, including the previous-stable fixture and required store catalog. Shared delivery retention sources are outside this diff. See `../evidence/wo04/conformance-dual.log`.
+
+### Final integrated rerun
+
+Production source `1958f315a9622cc4f9b398e57a579392cb97fe6e` passed strict Chromium 23/23 and mobile Chrome 9/9 with the same backend artifacts and Vite bundle. Both projects passed ordinary Send Now, transient retry, and resilient delivery. The Errand and HTTP race checks passed in 99.114 and 3.083 seconds. The two-store conformance and previous-stable checks passed in 200.599 seconds. The adjacent SQLite repository race retry passed in 828.914 seconds with a 20-minute limit.
+
+The pinned Codex ACP 2.12.1 and Codex CLI 0.172.0 with `gpt-6.1-sol` passed in 274.14 seconds on the same Linux host. Worker, parent, and sibling files measured 142, 120, and 288 bytes at confirmed stop and 142, 136, and 304 bytes two seconds later. The same canonical message and admission IDs remained after restart, and the placement-refusal control passed.
+
+The table uses SQLite 3.51.1, PostgreSQL 16.16, and local Chromium. The SQL key counts include lookahead and the payload rows are separate point reads. Browser hydration measures resource `responseEnd` to the render mark. Timings are diagnostic. The SQLite benchmark exercised the same limits and all three populations. The full command and artifact receipt is in `../evidence/wo04/handoff.md`.
+
+| Completed | Limit | SQL keys / payload rows | SQL display bytes | Go response bytes | Browser response bytes | Browser rendered rows / text bytes | SQLite / PostgreSQL server time | Browser hydration |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| 0 | 50 | 51 / 50 | 1,050 | 4,145 | 4,045 | 50 / 1,050 | 1.15 ms / 3.24 ms | 5.4 ms |
+| 0 | 200 | 201 / 200 | 4,200 | 16,398 | 15,998 | 200 / 4,200 | 4.65 ms / 8.25 ms | 3.3 ms |
+| 1,000 | 50 | 51 / 50 | 1,050 | 4,145 | 4,045 | 50 / 1,050 | 1.02 ms / 3.18 ms | 2.1 ms |
+| 1,000 | 200 | 201 / 200 | 4,200 | 16,398 | 15,998 | 200 / 4,200 | 3.31 ms / 8.67 ms | 8.1 ms |
+| 10,000 | 50 | 51 / 50 | 1,050 | 4,145 | 4,045 | 50 / 1,050 | 1.28 ms / 3.40 ms | 1.8 ms |
+| 10,000 | 200 | 201 / 200 | 4,200 | 16,398 | 15,998 | 200 / 4,200 | 3.35 ms / 8.41 ms | 2.6 ms |
