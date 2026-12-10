@@ -23,7 +23,8 @@ test("inspect paged errand output and request cancellation from the parent conve
     ).toBeVisible();
     await expect(detail.getByText(outputMarker, { exact: true })).toHaveCount(0);
     await detail.getByRole("button", { name: "Load more" }).click();
-    await expect(detail).toContainText(outputMarker);
+    await expect(detail.getByText(outputMarker, { exact: true })).toBeInViewport();
+    await expect(entry).toContainText("codex-acp");
     await testPage.screenshot({ path: testInfo.outputPath("errand-desktop.png") });
     const mutation = testPage.waitForResponse(
       (response) =>

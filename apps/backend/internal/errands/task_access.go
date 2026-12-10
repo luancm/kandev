@@ -14,6 +14,7 @@ type TaskScope struct {
 }
 
 const taskRecordScope = ` JOIN tasks t ON t.id=e.task_id AND t.workspace_id=e.workspace_id
+ JOIN workspaces w ON w.id=t.workspace_id
  WHERE e.task_id=? AND e.workspace_id=?`
 
 func getTaskRecord(ctx context.Context, tx *sqlx.Tx, scope TaskScope, id string) (record, error) {

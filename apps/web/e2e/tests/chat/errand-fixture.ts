@@ -75,11 +75,13 @@ export function seedErrand(backend: BackendContext, task: string, session: strin
       "INSERT INTO errand_events (attempt_id,stream_id,sequence,frame) VALUES (?,?,?,?)",
     );
     const earlyChunks = ["Worker", " observation 1\n"];
-    for (let sequence = 1; sequence <= 21; sequence++) {
-      const text =
-        earlyChunks[sequence - 1] ??
-        (sequence === 21 ? outputMarker : `Worker observation ${sequence}\n`);
-      const frame = JSON.stringify({ type: "message_chunk", text });
+    for (let sequence = 1; sequence <= 40; sequence++) {
+      const text = earlyChunks[sequence - 1] ?? `Worker observation ${sequence}\n`.repeat(4);
+      const frame = JSON.stringify(
+        sequence === 21
+          ? { type: "tool_update", tool_title: outputMarker }
+          : { type: "message_chunk", text },
+      );
       insertFrame.run(attempt, stream, sequence, frame);
     }
     db.prepare("UPDATE tasks SET errand_count=errand_count+1 WHERE id=?").run(task);

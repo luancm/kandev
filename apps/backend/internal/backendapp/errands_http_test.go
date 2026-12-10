@@ -85,6 +85,30 @@ func TestErrandUserAPI(t *testing.T) {
 	require.ErrorIs(t, err, errands.ErrUnavailable)
 }
 
+// @covers AC-TASKS-ERRANDS-007.1
+func TestErrandUserAPIDeniesAccessDuringWorkspaceCleanup(t *testing.T) {
+	h := newBootStateTestHarness(t)
+	store, attempt := seedErrandHTTP(t, h)
+	require.NoError(t, h.taskRepo.DeleteWorkspace(t.Context(), errandWorkspaceID))
+	router := gin.New()
+	registerErrandRoutes(router, h.taskSvc, store)
+	base := "/api/v1/tasks/" + errandTaskID + "/errands/" + attempt.ErrandID
+	for _, endpoint := range []struct{ method, suffix string }{
+		{http.MethodGet, ""},
+		{http.MethodGet, "/output"},
+		{http.MethodPost, "/cancel"},
+	} {
+		req := httptest.NewRequest(endpoint.method, base+endpoint.suffix, nil)
+		req = req.WithContext(authn.WithIdentity(req.Context(), authn.Identity{UserID: "outsider", Role: authn.RoleMember}))
+		resp := httptest.NewRecorder()
+		router.ServeHTTP(resp, req)
+		require.Equal(t, http.StatusNotFound, resp.Code, "%s %s", endpoint.method, endpoint.suffix)
+	}
+	var state string
+	require.NoError(t, h.db.Get(&state, "SELECT state FROM errands WHERE id=?", attempt.ErrandID))
+	require.Equal(t, "starting", state)
+}
+
 // @covers AC-TASKS-ERRANDS-006.1
 func TestErrandPaging(t *testing.T) {
 	h := newBootStateTestHarness(t)
@@ -103,6 +127,7 @@ func TestErrandPaging(t *testing.T) {
 	h.db.MustExec(insert, attempt.ID, attempt.StreamID, 1, `{"type":"mcp_attachment","text":"private launch envelope"}`)
 	h.db.MustExec(insert, attempt.ID, attempt.StreamID, 2, `{"type":"message_chunk","text":"first observation"}`)
 	h.db.MustExec(insert, attempt.ID, attempt.StreamID, 3, `{"type":"tool_update","tool_title":"Read retry.log","tool_call_contents":[{"type":"content","content":{"type":"text","text":"retry exhausted"}}]}`)
+	h.db.MustExec(insert, attempt.ID, attempt.StreamID, 4, `{"type":"permission_request","permission_title":"Read retry.log","action_type":"file_read"}`)
 	first := request("limit=1")
 	require.Equal(t, http.StatusOK, first.Code, first.Body.String())
 	require.Equal(t, "no-store", first.Header().Get("Cache-Control"))
@@ -115,13 +140,19 @@ func TestErrandPaging(t *testing.T) {
 	page = errands.TaskOutput{}
 	require.NoError(t, json.Unmarshal(second.Body.Bytes(), &page))
 	require.Equal(t, []errands.OutputItem{{Sequence: 3, Kind: "tool_update", Text: "Read retry.log\nretry exhausted"}}, page.Items)
+	require.NotEmpty(t, page.Next)
+	permission := request("limit=1&after=" + page.Next)
+	require.Equal(t, http.StatusOK, permission.Code)
+	page = errands.TaskOutput{}
+	require.NoError(t, json.Unmarshal(permission.Body.Bytes(), &page))
+	require.Equal(t, []errands.OutputItem{{Sequence: 4, Kind: "permission_request", Text: "Read retry.log"}}, page.Items)
 	require.Empty(t, page.Next)
 	require.Equal(t, http.StatusBadRequest, request("after=invalid").Code)
 
 	longText := strings.Repeat("<aλ", 10000)
 	body, err := json.Marshal(map[string]string{"type": "message_chunk", "text": longText})
 	require.NoError(t, err)
-	h.db.MustExec(insert, attempt.ID, attempt.StreamID, 4, string(body))
+	h.db.MustExec(insert, attempt.ID, attempt.StreamID, 5, string(body))
 	readLargeErrandFrame(t, request, longText)
 }
 
@@ -136,7 +167,7 @@ func readLargeErrandFrame(t *testing.T, request func(string) *httptest.ResponseR
 		var page errands.TaskOutput
 		require.NoError(t, json.Unmarshal(got.Body.Bytes(), &page))
 		for _, item := range page.Items {
-			if item.Sequence == 4 {
+			if item.Sequence == 5 {
 				chunks.WriteString(item.Text)
 			}
 		}
