@@ -178,6 +178,7 @@ export type KanbanState = {
     /** Live subagents across this task's sessions; drives the board count chip. */
     activeSubagentCount?: number;
     sessionCount?: number | null;
+    errandCount?: number;
     reviewStatus?: "pending" | "approved" | "changes_requested" | "rejected" | null;
     primaryExecutorId?: string | null;
     primaryExecutorProfileId?: string | null;

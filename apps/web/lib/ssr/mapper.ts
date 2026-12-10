@@ -153,6 +153,7 @@ export function snapshotToState(snapshot: WorkflowSnapshot): Partial<AppState> {
         workspaceOrphaned: resolveWorkspaceOrphaned(task),
         activeSubagentCount: task.active_subagent_count ?? undefined,
         sessionCount: task.session_count ?? undefined,
+        ...(task.errand_count === undefined ? {} : { errandCount: task.errand_count }),
         reviewStatus: task.review_status ?? undefined,
         statusSummary: task.status_summary,
         assigneeUserId: pickAssignee(task.assignee_user_id),

@@ -1792,6 +1792,10 @@ func registerTaskRoutes(p routeParams, planService *taskservice.PlanService, han
 	workflowH.SetTaskParkedProvider(p.orchestratorSvc)
 	taskH := taskhandlers.RegisterTaskRoutes(p.router, p.gateway.Dispatcher, p.taskSvc, p.orchestratorSvc, p.taskRepo, planService, p.log)
 	configureWorkspaceAdoptionCaller(taskH)
+	if p.services.Errands != nil {
+		registerErrandRoutes(p.router, p.taskSvc, p.services.Errands)
+		wireErrandMessagePublisher(p)
+	}
 	taskH.SetBackgroundWorkEnabled(p.features.AgentBackgroundWork)
 	if p.services != nil && p.services.User != nil {
 		taskH.SetTaskCreateLastUsedRecorder(p.services.User)

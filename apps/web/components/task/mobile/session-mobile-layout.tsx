@@ -605,6 +605,9 @@ type MobileTopBarStickyProps = {
 };
 
 function MobileTopBarSticky(props: MobileTopBarStickyProps) {
+  const errandCount = useAppStore((state) =>
+    props.activeTaskId ? state.taskOverview.byId[props.activeTaskId]?.errandCount : undefined,
+  );
   return (
     <div
       className="fixed top-0 left-0 right-0 z-40 bg-background border-b border-border"
@@ -614,6 +617,7 @@ function MobileTopBarSticky(props: MobileTopBarStickyProps) {
         taskId={props.activeTaskId}
         workspaceId={props.workspaceId}
         taskTitle={props.taskTitle}
+        errandCount={errandCount}
         repositoryLabel={props.repositoryLabel}
         topbarRepository={props.topbarRepository}
         sessionId={props.effectiveSessionId}

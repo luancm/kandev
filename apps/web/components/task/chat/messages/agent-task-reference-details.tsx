@@ -47,6 +47,15 @@ function ReferenceBadges({ task }: Pick<ReturnType<typeof useTaskReferenceDetail
           {t("task:sessionCount", { count: task.sessionCount })}
         </Badge>
       )}
+      {!!task.errandCount && task.errandCount > 0 && (
+        <Badge
+          variant="secondary"
+          data-testid="task-reference-errand-count"
+          className="h-6 text-[11px]"
+        >
+          {t("task:errandCount", { count: task.errandCount })}
+        </Badge>
+      )}
     </div>
   );
 }

@@ -1,5 +1,8 @@
 import type { Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { DatabaseSync } from "../../helpers/node-sqlite";
+import type { BackendContext } from "../../fixtures/backend";
 import type { SeedData } from "../../fixtures/test-base";
 import type { ApiClient } from "../../helpers/api-client";
 import { waitForAgentMessage } from "../../helpers/session";
@@ -8,7 +11,12 @@ import { SessionPage } from "../../pages/session-page";
 export const REFERENCE_TITLE = "Investigate **terminal** reconnect and preserve history";
 export const REFERENCE_DESCRIPTION = "Keep terminal history when the connection returns.";
 export const REFERENCE_PARENT = "Terminal reliability";
-export async function openAgentReferences(page: Page, api: ApiClient, seed: SeedData) {
+export async function openAgentReferences(
+  page: Page,
+  api: ApiClient,
+  seed: SeedData,
+  backend?: BackendContext,
+) {
   const options = { workflow_id: seed.workflowId, workflow_step_id: seed.startStepId };
   const parent = await api.createTask(seed.workspaceId, REFERENCE_PARENT, options);
   const target = await api.createTask(seed.workspaceId, REFERENCE_TITLE, {
@@ -43,6 +51,19 @@ export async function openAgentReferences(page: Page, api: ApiClient, seed: Seed
   );
   if (!source.session_id) throw new Error("Missing task session");
   await waitForAgentMessage(api, source.session_id, "Follow-up work:");
+  if (backend) {
+    // The backend store tests verify how real admissions maintain the count.
+    // Use different retained totals here to exercise the authorized projection.
+    const db = new DatabaseSync(join(backend.tmpDir, "kandev.db"));
+    try {
+      db.exec("PRAGMA busy_timeout=5000");
+      const setCount = db.prepare("UPDATE tasks SET errand_count=? WHERE id=?");
+      setCount.run(2, target.id);
+      setCount.run(1, source.id);
+    } finally {
+      db.close();
+    }
+  }
   await page.goto(`/t/${source.id}`);
   const session = new SessionPage(page);
   await session.waitForLoad();

@@ -59,7 +59,7 @@ func BuildContinuationSnapshot(input ContinuationSnapshotInput) ComposedContinua
 
 	var sourceID string
 	for index := len(input.Messages) - 1; index >= 0; index-- {
-		if input.Messages[index] != nil && input.Messages[index].ID != "" {
+		if input.Messages[index] != nil && input.Messages[index].Type != models.MessageTypeErrandRef && input.Messages[index].ID != "" {
 			sourceID = input.Messages[index].ID
 			break
 		}
@@ -99,7 +99,7 @@ func composeMessages(messages []*models.Message, budget int) (string, int, bool)
 	truncated := false
 	for index := len(messages) - 1; index >= 0; index-- {
 		message := messages[index]
-		if message == nil || strings.TrimSpace(message.Content) == "" {
+		if message == nil || message.Type == models.MessageTypeErrandRef || strings.TrimSpace(message.Content) == "" {
 			continue
 		}
 		entry := formatMessage(message)

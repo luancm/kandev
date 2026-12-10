@@ -37,6 +37,7 @@ type SessionMobileTopBarProps = {
   taskId?: string | null;
   workspaceId?: string | null;
   taskTitle?: string;
+  errandCount?: number;
   /** `owner/repo` (or the repository name) of the task's primary repository. */
   repositoryLabel?: string | null;
   topbarRepository?: TaskTopbarRepository | null;
@@ -59,6 +60,7 @@ type SessionMobileTopBarProps = {
 };
 
 function MobileTaskTitle({
+  errandCount,
   taskTitle,
   repositoryLabel,
   displayBranch,
@@ -67,6 +69,7 @@ function MobileTaskTitle({
   onTaskPickerClick,
   taskPickerOpen,
 }: {
+  errandCount?: number;
   taskTitle?: string;
   repositoryLabel?: string | null;
   displayBranch?: string;
@@ -93,6 +96,14 @@ function MobileTaskTitle({
       <span className="flex w-full min-w-0 items-center gap-1">
         <span className="text-sm font-medium truncate">{taskTitle ?? t("task:taskDetails")}</span>
         <IconChevronDown className="size-4 shrink-0" />
+        {!!errandCount && errandCount > 0 && (
+          <span
+            className="shrink-0 text-xs text-muted-foreground"
+            data-testid="mobile-task-errand-count"
+          >
+            {t("task:errandCount", { count: errandCount })}
+          </span>
+        )}
       </span>
       {/* The phone bar has no breadcrumb, so the repository rides the same
           secondary line as the branch. It shrinks first: on a phone the branch
@@ -377,6 +388,7 @@ export const SessionMobileTopBar = memo(function SessionMobileTopBar(
           </>
         )}
         <MobileTaskTitle
+          errandCount={props.errandCount}
           taskTitle={props.taskTitle}
           repositoryLabel={props.topbarRepository ? null : props.repositoryLabel}
           displayBranch={displayBranch}

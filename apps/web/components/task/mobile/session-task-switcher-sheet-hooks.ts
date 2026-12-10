@@ -403,6 +403,7 @@ function mergeSessionFields(
     primarySessionPendingAction: resolvePrimarySessionPendingAction(task, existing),
     taskPendingAction: resolveTaskPendingAction(task, existing),
     sessionCount: resolveSessionCount(task, existing, taskSessionId),
+    errandCount: task.errand_count ?? existing?.errandCount,
     reviewStatus: resolveReviewStatus(task, existing),
   };
 }
