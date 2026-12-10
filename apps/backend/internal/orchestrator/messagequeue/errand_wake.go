@@ -30,3 +30,20 @@ func errandWakeReady(ctx context.Context, tx *sqlx.Tx, msg *QueuedMessage, ident
 	err = tx.GetContext(ctx, &pending, tx.Rebind("SELECT count(*) FROM ("+turnsql.PendingActionsBySession(tx.DriverName(), []string{"?"})+") pending_actions"), identity.SessionID)
 	return pending == 0, err
 }
+
+// The current session identity has been validated under the queue lock.
+func discardReplacedErrand(ctx context.Context, tx *sqlx.Tx, identity QueueSessionIdentity, msg *QueuedMessage) (bool, error) {
+	var incarnation string
+	err := tx.GetContext(ctx, &incarnation, tx.Rebind(`SELECT session_incarnation_id FROM managed_input_receipts WHERE input_id=? AND session_id=? AND task_id=? AND origin='errand'`), msg.ID, msg.SessionID, msg.TaskID)
+	if err != nil || incarnation == identity.SessionIncarnationID {
+		return false, err
+	}
+	if err := retireErrandReceipt(ctx, tx, *msg, "origin_unavailable"); err != nil {
+		return false, err
+	}
+	res, err := tx.ExecContext(ctx, tx.Rebind("DELETE FROM queued_messages WHERE id=? AND session_id=? AND task_id=?"), msg.ID, msg.SessionID, msg.TaskID)
+	if err != nil {
+		return false, err
+	}
+	return true, requireOneManagedInputRow(res)
+}

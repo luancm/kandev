@@ -83,6 +83,9 @@ func TestErrandReturnRetiresUnavailableOrigin(t *testing.T) {
 					d, err := store.ReadTask(ctx, errands.TaskScope{TaskID: f.origin.TaskID, WorkspaceID: f.origin.WorkspaceID}, a.ErrandID)
 					return err == nil && d.ReturnState == "unavailable" && d.Report != nil && d.Report.Summary == "unavailable"
 				}, 8*time.Second, 50*time.Millisecond)
+				detail, err := store.ReadTask(ctx, errands.TaskScope{TaskID: f.origin.TaskID, WorkspaceID: f.origin.WorkspaceID}, a.ErrandID)
+				require.NoError(t, err)
+				require.Equal(t, "origin_unavailable", detail.Reason)
 				require.Empty(t, notify)
 				var n int
 				require.NoError(t, conn.Get(&n, "SELECT count(*) FROM managed_input_receipts"))
@@ -92,4 +95,38 @@ func TestErrandReturnRetiresUnavailableOrigin(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestErrandReturnReplacementFIFO(t *testing.T) {
+	withDatabases(t, func(t *testing.T, f *fixture) {
+		ctx := t.Context()
+		db := f.pool.Writer()
+		repo, err := messagequeue.NewSQLiteRepository(db, f.pool.Reader())
+		require.NoError(t, err)
+		q := messagequeue.NewService(repo, 5, logger.Default())
+		id := messagequeue.QueueSessionIdentity{TaskID: f.origin.TaskID, SessionID: f.origin.SessionID, SessionIncarnationID: "inc-parent"}
+		old := settleReport(t, f, "obsolete")
+		_, err = q.AdmitErrandReturn(ctx, id, old.ErrandID)
+		require.NoError(t, err)
+		db.MustExec("UPDATE task_sessions SET queue_incarnation_id='replacement' WHERE id='parent'")
+		id.SessionIncarnationID = "replacement"
+		next := settleReport(t, f, "busy")
+		_, err = q.AdmitErrandReturn(ctx, id, next.ErrandID)
+		require.NoError(t, err)
+		user, err := q.QueueMessage(ctx, id.SessionID, id.TaskID, "ordinary", "", "user", false, nil)
+		require.NoError(t, err)
+		require.NoError(t, q.SetAutoRunForSession(ctx, id, true))
+		msg, _, _, err := q.ReserveQueuedWithAutoRunForSession(ctx, id)
+		require.NoError(t, err)
+		require.Nil(t, msg)
+		rows, _, err := q.SnapshotSessionForIdentity(ctx, id)
+		require.NoError(t, err)
+		require.Len(t, rows, 2)
+		db.MustExec("UPDATE task_sessions SET state='IDLE',queue_incarnation_id='third' WHERE id='parent'")
+		id.SessionIncarnationID = "third"
+		msg, _, _, err = q.ReserveQueuedWithAutoRunForSession(ctx, id)
+		require.NoError(t, err)
+		require.NotNil(t, msg)
+		require.Equal(t, user.ID, msg.ID)
+	})
 }

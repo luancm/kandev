@@ -65,6 +65,9 @@ const ownedRecord = `SELECT a.id,a.errand_id,a.token,a.phase,a.environment_id,a.
 
 func (r record) detail(ctx context.Context, tx *sqlx.Tx) (Detail, error) {
 	d := Detail{ID: r.ErrandID, State: r.State, Phase: r.Phase, Logical: r.Logical, Profile: r.Profile, Model: r.Model, ReturnState: r.ReturnState, ReceiptID: r.ReceiptID}
+	if r.ReturnState == returnUnavailable {
+		d.WakeDisposition = unavailableOrigin()
+	}
 	if r.ReturnState == "queued" {
 		wakes, err := readWakeReceipts(ctx, tx, []string{r.ErrandID})
 		if err != nil {

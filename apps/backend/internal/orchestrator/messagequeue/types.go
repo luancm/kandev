@@ -345,7 +345,7 @@ func (m *QueuedMessage) DeliverySubmission() (protocol, submissionID, payloadHas
 		return "", "", ""
 	}
 	if m.IsErrandReturn() {
-		return DeliveryProtocolV1, "prompt:errand-return:" + m.ID, ""
+		return DeliveryProtocolPending, "prompt:errand-return:" + m.ID, ""
 	}
 	return m.deliveryProtocol, m.deliverySubmissionID, m.deliveryPayloadHash
 }
