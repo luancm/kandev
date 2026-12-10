@@ -82,6 +82,7 @@ export type TaskLike = {
   parked_epoch?: number;
   active_subagent_count?: number;
   session_count?: number | null;
+  errand_count?: number;
   review_status?: "pending" | "approved" | "changes_requested" | "rejected" | null;
   primary_executor_id?: string | null;
   primary_executor_profile_id?: string | null;
@@ -317,6 +318,7 @@ export function toKanbanTask(source: TaskLike): KanbanTask {
     parkedEpoch: source.parked_epoch,
     activeSubagentCount: source.active_subagent_count ?? undefined,
     sessionCount: source.session_count ?? undefined,
+    ...(source.errand_count === undefined ? {} : { errandCount: source.errand_count }),
     reviewStatus: source.review_status ?? undefined,
     ...primaryExecutorProjection(source),
     ...runnerMutabilityProjection(source),

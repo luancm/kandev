@@ -142,6 +142,10 @@ export function mergeTaskUpdate(
     payloadKey: "primary_session_pending_action",
     taskField: "primarySessionPendingAction",
   });
+  preserveOmittedField(existing, merged, payload, nextTask, {
+    payloadKey: "errand_count",
+    taskField: "errandCount",
+  });
   preservePrimaryExecutorFields(existing, merged, payload);
   if (!hasPayloadField(payload, "metadata")) merged.metadata = existing.metadata;
   if (!hasPayloadField(payload, "labels")) merged.labels = existing.labels;

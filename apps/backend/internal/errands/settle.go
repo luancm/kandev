@@ -10,8 +10,14 @@ import (
 )
 
 func (s *Store) Cancel(ctx context.Context, o Origin, id string) (Detail, error) {
+	return s.cancel(ctx, func(work func(*sqlx.Tx, record) error) error {
+		return s.parent(ctx, o, id, work)
+	})
+}
+
+func (s *Store) cancel(ctx context.Context, access func(func(*sqlx.Tx, record) error) error) (Detail, error) {
 	var d Detail
-	err := s.parent(ctx, o, id, func(tx *sqlx.Tx, r record) error {
+	err := access(func(tx *sqlx.Tx, r record) error {
 		if err := cancelAttempt(ctx, tx, &r); err != nil {
 			return err
 		}

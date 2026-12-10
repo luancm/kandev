@@ -1,7 +1,7 @@
 ---
 id: "03-parent-entry"
 title: "Inspect and cancel from desktop and phone parent entries"
-status: pending
+status: in_progress
 wave: 2
 depends_on:
   - "01-host-worktree"
@@ -124,4 +124,33 @@ Ordinary chat grouping must recognize `errand_ref` without adding it to provider
 
 ## Results
 
-Pending. Record scenario counts and command exit results, actual screenshots/geometry, targeted locale checks and any structural difference from UI-01/UI-02. No rendered UI has been implemented or verified during the design turn.
+### 03a · First contributor interaction
+
+Implemented on `feature/make-errands-usable-zir` from integrated WO01 review base `a686e440f776ed056d63d9433e03432e9937919b`. Task-authorized reads and Cancel use the existing task scope and runtime cancellation operation. The private output adapter returns one bounded page at a time. The admission anchor is durable, and continuation prompts omit it. The authorized task overview carries an optional retained errand total, updated in the admission transaction. The Office priority rebuild preserves that projection.
+
+**Desktop and phone.** The scoped Chromium run passed four desktop and two Pixel 5 cases. The desktop conversation stayed visible while detail showed a second output page. Phone detail matched the dynamic viewport height, kept output in one scroll region, had no document horizontal overflow, and exposed a Cancel target of at least 44 CSS pixels. Back returned focus to Inspect in the original conversation. Reference hover and focus used the loaded destination's two-errand total, and one phone tap exposed that same total on the destination. Browser fixtures checked persisted cancellation intent in an in-flight allocation. The independent provider run checked confirmed writer stop. Screenshots are in the task's `evidence/03a/playwright-desktop-final/` and `evidence/03a/playwright-phone-final/` directories.
+
+**Contributor brief.** On disposable Linux Host Worktree data, ask the parent to start **Trace the retry failure** with `retry.log` assigned, then review `retry-handler.go` while the worker examines the log. During the live Codex ACP run, the parent recorded that the handler takes its attempt budget from the caller. The worker's fixture observed that parent note before returning `retry.log:2` for trace 42, attempt two, HTTP 503, with `retry budget exhausted`. The next decision is to compare the caller's retry budget with the two observed attempts before changing the handler. Desktop and phone both displayed the returned evidence in origin `2aebe4e9-039a-46cc-b5e1-b090b677b4f3` with canonical message `f84859fe-7930-412d-ac4f-0698ec364f14` and admission `0661dffe-d8e3-4679-b87e-18d8f5dfcf6d`.
+
+**Real cancellation.** In a fresh disposable fixture, start **Observe retry writer**, inspect it, and choose **Cancel errand** while the finite writer runs. The phone showed **Cancelled**, Back returned to the parent, and the writer remained at 34 bytes one second after confirmed stop. Origin `752d8650-37ef-47ba-af3c-f3c4bbce1e29` received canonical message `cc9808ed-959d-46e6-8d27-eb05e9f52d36` and admission `ed1574a8-d92f-4428-b361-6216d6820a5d`. The Cancel-only replay passed in 49.14 seconds. The first combined run returned the successful trace and captured it in both views before the validation process received SIGTERM ahead of the Cancel request.
+
+To repeat from a built candidate, point the live fixture at the production binaries, the web bundle and the qualified Codex ACP executable. The fixture creates the disposable task, keeps the parent's handler review alongside the worker run, and uses the ordinary desktop and phone conversation surfaces.
+
+```bash
+repo_root_03a=$(git rev-parse --show-toplevel)
+cd "$repo_root_03a/apps/backend"
+flock /tmp/kandev-errands-mvp-verify.lock env GOMAXPROCS=2 GOMEMLIMIT=2GiB GOFLAGS=-p=1 \
+  KANDEV_TEST_PINNED_CODEX_ACP=/path/to/qualified/codex-acp \
+  KANDEV_TEST_ERRAND_BIN_DIR="$repo_root_03a/apps/backend/bin" \
+  KANDEV_TEST_ERRAND_WEB_DIST="$repo_root_03a/apps/web/dist" \
+  KANDEV_TEST_ERRAND_EVIDENCE="$repo_root_03a/../evidence/03a/live" \
+  go test -trimpath -tags fts5 ./internal/backendapp -run '^TestErrandContributorProvider$' -count=1 -timeout=10m -v
+```
+
+Append `/^trace$` or `/^cancel$` to the Go test filter to repeat one scenario. The provider and browser logs, scoped runner configuration and three live screenshots are in the task's `evidence/03a/` directory. The standard runner approached the memory cap while compiling the unrelated Send Now fixture. The scoped runner kept the repository's Chromium projects and checked freshness of the candidate binaries used by these specs. The live captures also exposed fragmented provider text. Adjacent text chunks now render together within each output page.
+
+**Verification receipt.** The final builds passed typecheck, 12 Vitest cases, changed-file Oxlint, all supported locale checks, production Vite compilation and the four desktop plus two phone browser cases. Race checks passed for errands, backend wiring, lifecycle and the Office migration. SQLite and PostgreSQL errand-store conformance and SQL guard passed. The focused Office test reproduced the missing count before the rebuild was corrected and then passed with the original count. The task's `evidence/03a/verify-backend.sh` and `evidence/03a/verify-web.sh` record the exact serialized commands, with results in `backend-final.log` and `web-final.log`. Public docs validation and whitespace checks passed. After extracting the new-reservation write, `verify-final-reservation.sh` repeated the backend checks, rebuilt the candidate and reran all six browser cases. Final results are in `backend-reservation-final.log` and `reservation-final.log`.
+
+### 03b · Recovery and accessibility
+
+Pending WO02 integration.

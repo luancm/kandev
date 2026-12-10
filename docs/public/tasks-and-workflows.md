@@ -541,6 +541,14 @@ in a task title display as part of its name.
 Ordinary typed `@text` is not turned into a task link. Older messages without
 a usable task reference, or references with ambiguous titles, remain plain text.
 
+### Inspect an errand
+
+Ask a supported Codex ACP agent in a Linux Host Worktree task to run an errand with a specific goal and assigned paths. For example, ask it to trace a failing retry in one log while you continue reviewing the handler. An errand runs in your task's checkout. Keep its assigned files clear of concurrent edits.
+
+Choose **Inspect** on the errand entry in the conversation. The detail shows the brief, effective model, current state, and pages of read-only worker output. On a phone, use **Back** to return to the same conversation. Choose **Cancel errand** to stop the worker. Partial edits may remain in the checkout.
+
+The errand report appears in the originating conversation when it can be returned. A blocked report can include evidence and a decision needed from you. The worker's final state and the report's return state are shown separately.
+
 ### Navigate long chat transcripts
 
 When your latest prompt has fully left the transcript viewport, **Scroll to

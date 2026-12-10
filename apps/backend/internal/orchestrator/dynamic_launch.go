@@ -687,7 +687,7 @@ func (s *Service) addDynamicConversation(ctx context.Context, sessionID string, 
 	conversation := make([]string, 0, len(messages))
 	toolSummary := make([]string, 0)
 	for _, message := range messages {
-		if message == nil || strings.TrimSpace(message.Content) == "" {
+		if message == nil || message.Type == models.MessageTypeErrandRef || strings.TrimSpace(message.Content) == "" {
 			continue
 		}
 		content := strings.TrimSpace(message.Content)

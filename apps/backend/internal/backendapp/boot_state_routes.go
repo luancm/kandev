@@ -848,7 +848,7 @@ func mapKanbanTaskState(task taskdto.TaskDTO) map[string]any {
 			"position":        repo.Position,
 		})
 	}
-	return map[string]any{
+	state := map[string]any{
 		"id":                          task.ID,
 		"workspaceId":                 task.WorkspaceID,
 		"workflowId":                  task.WorkflowID,
@@ -910,6 +910,10 @@ func mapKanbanTaskState(task taskdto.TaskDTO) map[string]any {
 		"runnerEditable":         task.RunnerEditable,
 		"runnerIneligibleReason": task.RunnerIneligibleReason,
 	}
+	if task.ErrandCount > 0 {
+		state["errandCount"] = task.ErrandCount
+	}
+	return state
 }
 
 // dependencyRefStates maps dependency edge entries into the store shape. Returns

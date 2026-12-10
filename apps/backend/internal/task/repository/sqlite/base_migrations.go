@@ -217,6 +217,9 @@ func (r *Repository) runMigrations(ctx context.Context) error {
 	if err := r.migrateTasksRemoveWorkflowFK(); err != nil {
 		return err
 	}
+	if err := r.migrate.Apply("tasks.errand_count", "ALTER TABLE tasks ADD COLUMN errand_count INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
 	// Store task-local fixed-step profile substitutions after the workflow-FK
 	// rebuild so legacy databases cannot lose the column during that recreate.
 	_ = r.migrate.Apply("tasks.workflow_agent_overrides", `ALTER TABLE tasks ADD COLUMN workflow_agent_overrides TEXT`)

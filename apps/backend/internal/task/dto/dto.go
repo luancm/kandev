@@ -217,6 +217,7 @@ type TaskDTO struct {
 	WorkspaceFolders            []TaskWorkspaceFolderDTO       `json:"workspace_folders,omitempty"`
 	Position                    int                            `json:"position"`
 	PrimarySessionID            *string                        `json:"primary_session_id,omitempty"`
+	ErrandCount                 int                            `json:"errand_count,omitempty"`
 	SessionCount                *int                           `json:"session_count,omitempty"`
 	ReviewStatus                models.ReviewStatus            `json:"review_status,omitempty"`
 	PrimaryExecutorID           *string                        `json:"primary_executor_id,omitempty"`
@@ -1218,6 +1219,7 @@ func FromTaskWithSessionInfo(
 		Position:                    task.Position,
 		PrimarySessionID:            primarySessionID,
 		SessionCount:                sessionCount,
+		ErrandCount:                 task.ErrandCount,
 		ReviewStatus:                reviewStatus,
 		PrimaryExecutorID:           primaryExecutorID,
 		PrimaryExecutorProfileID:    primaryExecutorProfileID,

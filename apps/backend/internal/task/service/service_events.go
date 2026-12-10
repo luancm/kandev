@@ -546,6 +546,9 @@ func (s *Service) publishTaskEventNowWithOptions(
 		// already-open clients rather than being pinned by preserveOmittedField.
 		"workspace_orphaned": models.WorkspaceOrphaned(task.Metadata),
 	}
+	if task.ErrandCount > 0 {
+		data["errand_count"] = task.ErrandCount
+	}
 	// runner_editable/runner_ineligible_reason mirror the task projection's
 	// always-present contract: never omitted, so a client merging this event
 	// never mistakes an absent key for a retained stale value.

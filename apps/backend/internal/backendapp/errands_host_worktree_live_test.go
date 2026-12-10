@@ -46,6 +46,11 @@ func newLiveErrandHost(t *testing.T) *liveErrandHost {
 	require.NoError(t, workerdomain.CheckCommand(binary), "install the qualified Codex ACP build or set KANDEV_TEST_PINNED_CODEX_ACP")
 	f := &liveErrandHost{t: t, root: t.TempDir(), port: freePort(t), control: freePort(t), instances: liveErrandPortRange(t)}
 	f.bin = filepath.Join(f.root, "bin")
+	candidateBin := os.Getenv("KANDEV_TEST_ERRAND_BIN_DIR")
+	if candidateBin != "" {
+		require.True(t, filepath.IsAbs(candidateBin))
+		f.bin = candidateBin
+	}
 	for _, dir := range []string{"bin", "data", "home", "home/.codex"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(f.root, dir), 0700))
 	}
@@ -59,10 +64,12 @@ func newLiveErrandHost(t *testing.T) *liveErrandHost {
 	auth, err := os.ReadFile(filepath.Join(home, "auth.json"))
 	require.NoError(t, err, "a real provider login is required")
 	require.NoError(t, os.WriteFile(filepath.Join(f.root, "home/.codex/auth.json"), auth, 0600))
-	build := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-tags", "fts5", "-o", f.bin+string(os.PathSeparator), "./cmd/kandev", "./cmd/agentctl")
-	build.Dir = filepath.Join("..", "..")
-	output, err := build.CombinedOutput()
-	require.NoError(t, err, "%s", output)
+	if candidateBin == "" {
+		build := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-tags", "fts5", "-o", f.bin+string(os.PathSeparator), "./cmd/kandev", "./cmd/agentctl")
+		build.Dir = filepath.Join("..", "..")
+		output, err := build.CombinedOutput()
+		require.NoError(t, err, "%s", output)
+	}
 	f.log, err = os.OpenFile(filepath.Join(f.root, "backend.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = f.log.Close() })
@@ -108,6 +115,7 @@ func (f *liveErrandHost) start() {
 		"KANDEV_HOME_DIR=" + filepath.Join(f.root, "data"), "KANDEV_DATABASE_PATH=" + filepath.Join(f.root, "data/proof.db"),
 		"KANDEV_SERVER_HOST=127.0.0.1", "KANDEV_SERVER_PORT=" + strconv.Itoa(f.port), "KANDEV_AGENT_STANDALONE_HOST=127.0.0.1",
 		"KANDEV_AGENT_STANDALONE_PORT=" + strconv.Itoa(f.control), "AGENTCTL_INSTANCE_PORT_BASE=" + strconv.Itoa(f.instances),
+		"KANDEV_WEB_DIST_DIR=" + os.Getenv("KANDEV_TEST_ERRAND_WEB_DIST"),
 		"AGENTCTL_INSTANCE_PORT_MAX=" + strconv.Itoa(f.instances+15), "KANDEV_DOCKER_ENABLED=false", "KANDEV_MOCK_AGENT=false", "KANDEV_FEATURES_AGENT_SURVIVAL=false"}
 	require.NoError(t, f.cmd.Start())
 	require.Eventually(t, func() bool {
