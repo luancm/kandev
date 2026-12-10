@@ -23,18 +23,20 @@ func TestErrandAgentOutputByteCap(t *testing.T) {
 		for i, frame := range want {
 			pool.MustExec(pool.Rebind("INSERT INTO errand_events(attempt_id,stream_id,sequence,frame) VALUES(?,?,?,?)"), attempt.ID, attempt.StreamID, i+1, frame)
 		}
-		checkRawCursor(t, f, attempt, want)
+		store, err := errands.NewStore(f.reopen())
+		require.NoError(t, err)
+		checkRawCursor(t, store, f.origin, attempt, want)
 	})
 }
 
-func checkRawCursor(t *testing.T, f *fixture, attempt errands.Attempt, want []string) {
+func checkRawCursor(t *testing.T, store *errands.Store, origin errands.Origin, attempt errands.Attempt, want []string) {
 	t.Helper()
 	ctx := t.Context()
-	var chunks [3]strings.Builder
+	chunks := make([]strings.Builder, len(want))
 	var after int64
 	var cursor string
 	for range 100 {
-		page, err := f.store.ReadPosition(ctx, f.origin, attempt.ErrandID, after, cursor, 2)
+		page, err := store.ReadPosition(ctx, origin, attempt.ErrandID, after, cursor, 2)
 		require.NoError(t, err)
 		encoded, err := json.Marshal(page)
 		require.NoError(t, err)
@@ -59,6 +61,10 @@ func checkRawCursor(t *testing.T, f *fixture, attempt errands.Attempt, want []st
 		}
 		if page.NextChunkCursor != "" {
 			require.NotEqual(t, cursor, page.NextChunkCursor)
+			other := origin
+			other.SessionID = "sibling"
+			_, err := store.ReadPosition(ctx, other, attempt.ErrandID, 0, page.NextChunkCursor, 2)
+			require.ErrorIs(t, err, errands.ErrUnavailable)
 			cursor, after = page.NextChunkCursor, 0
 		} else {
 			require.Greater(t, page.Next, after)

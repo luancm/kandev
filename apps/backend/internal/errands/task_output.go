@@ -5,13 +5,9 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"math"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/jmoiron/sqlx"
 
 	"github.com/kandev/kandev/internal/agentctl/types/streams"
 )
@@ -20,11 +16,8 @@ const (
 	outputPageBytes      = 63 << 10 // Reserve space for the response envelope and cursor.
 	outputChunkBytes     = 8 << 10
 	outputPageRows       = 200
-	outputSourceRowBytes = 32 // Size column and the longest rendered event kind.
+	outputSourceRowBytes = 40 // Sequence, size and the longest rendered event kind.
 )
-
-const outputSequenceKeys = "SELECT sequence FROM errand_events WHERE attempt_id=? AND stream_id=? AND sequence>=? ORDER BY sequence LIMIT ?"
-const taskDisplayChunk = "SELECT kind, total_bytes, substr(data,?,?) AS text FROM errand_display_chunks WHERE attempt_id=? AND stream_id=? AND sequence=? AND byte_offset=?"
 
 type OutputItem struct {
 	Sequence int64  `json:"sequence"`
@@ -85,132 +78,57 @@ func (s *Store) ReadTaskOutput(ctx context.Context, scope TaskScope, id, after s
 	if err != nil {
 		return page, err
 	}
-	var sequences []int64
-	if err := tx.SelectContext(ctx, &sequences, tx.Rebind(outputSequenceKeys), r.ID, r.StreamID, cursor.Sequence, limit+1); err != nil {
+	window, err := readOutputWindow(ctx, tx, displayOutputChunks, r.StreamID, cursor, limit)
+	if err != nil {
 		return page, err
 	}
-	if cursor.Offset > 0 && (len(sequences) == 0 || sequences[0] != cursor.Sequence) {
-		return page, ErrConflict
-	}
-	return buildTaskOutput(ctx, tx, r.StreamID, sequences, cursor, limit)
+	return buildTaskOutput(window, cursor.Attempt, limit)
 }
 
-type outputBudget struct {
-	source, encoded int
-}
-
-func buildTaskOutput(ctx context.Context, tx *sqlx.Tx, stream string, sequences []int64, cursor outputCursor, limit int) (TaskOutput, error) {
+func buildTaskOutput(window outputWindow, attempt string, limit int) (TaskOutput, error) {
 	page := TaskOutput{Items: []OutputItem{}}
-	budget := outputBudget{source: errandPageCap - len(sequences)*8, encoded: outputPageBytes}
-	for i, sequence := range sequences {
-		offset := 0
-		if sequence == cursor.Sequence {
-			offset = cursor.Offset
-		}
-		if i == limit {
-			page.Next = (outputCursor{cursor.Attempt, sequence, offset}).encode()
-			return page, nil
-		}
-		pos := outputCursor{cursor.Attempt, sequence, offset}
-		next, err := appendTaskDisplay(ctx, tx, stream, pos, &page, limit, &budget)
+	remaining := outputPageBytes
+	for _, frame := range window.frames {
+		offset, err := appendTaskFrame(&page, frame, limit, &remaining)
 		if err != nil {
 			return page, err
 		}
-		if next >= 0 {
-			pos.Offset = next
-			page.Next = pos.encode()
+		if offset < frame.TotalBytes {
+			page.Next = (outputCursor{attempt, frame.Sequence, offset}).encode()
 			return page, nil
 		}
+	}
+	if window.next != 0 {
+		page.Next = (outputCursor{Attempt: attempt, Sequence: window.next}).encode()
 	}
 	return page, nil
 }
 
-func appendTaskDisplay(ctx context.Context, tx *sqlx.Tx, stream string, pos outputCursor, page *TaskOutput, limit int, budget *outputBudget) (int, error) {
-	for len(page.Items) < limit {
-		size := min(outputChunkBytes, budget.source-2*outputSourceRowBytes-1)
-		if size < utf8.UTFMax {
+func appendTaskFrame(page *TaskOutput, frame outputFrame, limit int, remaining *int) (int, error) {
+	offset, data := frame.Offset, frame.Data
+	for len(data) > 0 && len(page.Items) < limit {
+		unread := frame.TotalBytes - offset
+		if len(data) < unread && !utf8.FullRune(data) {
 			break
 		}
-		item, more, err := readTaskDisplayChunk(ctx, tx, stream, pos, size, budget)
+		text, err := outputFragment(data, outputChunkBytes, unread)
 		if err != nil {
-			return -1, err
+			return offset, err
 		}
-		if item.Text == "" {
-			return -1, nil
-		}
+		item := OutputItem{Sequence: frame.Sequence, Offset: offset, Kind: frame.Kind, Text: text}
 		encoded, err := json.Marshal(item)
 		if err != nil {
-			return -1, err
+			return offset, err
 		}
-		if len(encoded)+1 > budget.encoded {
+		if len(encoded)+1 > *remaining {
 			break
 		}
 		page.Items = append(page.Items, item)
-		budget.encoded -= len(encoded) + 1
-		if !more {
-			return -1, nil
-		}
-		pos.Offset += len(item.Text)
+		*remaining -= len(encoded) + 1
+		offset += len(text)
+		data = data[len(text):]
 	}
-	return pos.Offset, nil
-}
-
-func readTaskDisplayChunk(ctx context.Context, tx *sqlx.Tx, stream string, pos outputCursor, size int, budget *outputBudget) (OutputItem, bool, error) {
-	item := OutputItem{Sequence: pos.Sequence, Offset: pos.Offset}
-	if pos.Offset >= math.MaxInt32 {
-		return item, false, ErrConflict
-	}
-	first, err := selectDisplayChunk(ctx, tx, stream, pos, size+1, budget)
-	if errors.Is(err, sql.ErrNoRows) && pos.Offset == 0 {
-		return item, false, nil
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		return item, false, ErrConflict
-	}
-	if err != nil {
-		return item, false, err
-	}
-	if pos.Offset > first.TotalBytes {
-		return item, false, ErrConflict
-	}
-	data := first.Text
-	if remaining := min(size+1, first.TotalBytes-pos.Offset) - len(data); remaining > 0 {
-		pos.Offset += len(data)
-		next, err := selectDisplayChunk(ctx, tx, stream, pos, remaining, budget)
-		if err != nil {
-			return item, false, err
-		}
-		data = append(data, next.Text...)
-	}
-	more := len(data) > size
-	if more {
-		for size > 0 && !utf8.RuneStart(data[size]) {
-			size--
-		}
-		data = data[:size]
-	}
-	if !utf8.Valid(data) {
-		return item, false, ErrConflict
-	}
-	item.Kind, item.Text = first.Kind, string(data)
-	return item, more, nil
-}
-
-type displayChunk struct {
-	Kind       string
-	TotalBytes int `db:"total_bytes"`
-	Text       []byte
-}
-
-func selectDisplayChunk(ctx context.Context, tx *sqlx.Tx, stream string, pos outputCursor, limit int, budget *outputBudget) (displayChunk, error) {
-	var chunk displayChunk
-	relative := pos.Offset % outputChunkBytes
-	err := tx.GetContext(ctx, &chunk, tx.Rebind(taskDisplayChunk), relative+1, limit, pos.Attempt, stream, pos.Sequence, pos.Offset-relative)
-	if len(chunk.Text) > limit || len(chunk.Kind)+8 > outputSourceRowBytes {
-		return chunk, fmt.Errorf("errand display source exceeded the %d-byte chunk bound", limit)
-	}
-	budget.source -= len(chunk.Text) + outputSourceRowBytes
-	return chunk, err
+	return offset, nil
 }
 
 func displayFrame(raw string) (string, string, error) {

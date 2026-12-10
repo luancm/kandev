@@ -12,8 +12,8 @@ import (
 	"github.com/kandev/kandev/internal/db/dialect"
 )
 
-const displayChunkSchema = `
-CREATE TABLE errand_display_chunks (
+const outputChunkSchema = `
+CREATE TABLE %s (
  attempt_id TEXT NOT NULL, stream_id TEXT NOT NULL, sequence BIGINT NOT NULL,
  byte_offset BIGINT NOT NULL, kind TEXT NOT NULL, total_bytes BIGINT NOT NULL,
  data %s NOT NULL CHECK (length(data)<=%d),
@@ -35,7 +35,7 @@ func initializeTaskOutput(tx *sqlx.Tx) error {
 		if _, err := tx.Exec("DELETE FROM errand_display_chunks"); err != nil {
 			return err
 		}
-	} else if _, err := tx.Exec(fmt.Sprintf(displayChunkSchema, dialect.BlobType(tx.DriverName()), outputChunkBytes)); err != nil {
+	} else if _, err := tx.Exec(fmt.Sprintf(outputChunkSchema, displayOutputChunks, dialect.BlobType(tx.DriverName()), outputChunkBytes)); err != nil {
 		return err
 	}
 	if err := backfillTaskOutput(tx); err != nil {
@@ -56,17 +56,18 @@ func initializeTaskOutput(tx *sqlx.Tx) error {
 	return nil
 }
 
+type legacyOutputFrame struct {
+	Attempt  string `db:"attempt_id"`
+	Stream   string `db:"stream_id"`
+	Sequence int64
+	Frame    string
+}
+
 func backfillTaskOutput(tx *sqlx.Tx) error {
-	type legacyFrame struct {
-		Attempt  string `db:"attempt_id"`
-		Stream   string `db:"stream_id"`
-		Sequence int64
-		Frame    string
-	}
 	query := tx.Rebind(`SELECT attempt_id,stream_id,sequence,frame FROM errand_events
 		WHERE (attempt_id,stream_id,sequence)>(?,?,?)
 		ORDER BY attempt_id,stream_id,sequence LIMIT 1`)
-	var last legacyFrame
+	var last legacyOutputFrame
 	for {
 		err := tx.Get(&last, query, last.Attempt, last.Stream, last.Sequence)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -79,20 +80,19 @@ func backfillTaskOutput(tx *sqlx.Tx) error {
 		if err != nil {
 			return fmt.Errorf("project errand frame %d: %w", last.Sequence, err)
 		}
-		if err := writeTaskDisplay(context.Background(), tx, last.Attempt, last.Stream, last.Sequence, kind, value); err != nil {
+		if err := writeOutputChunks(context.Background(), tx, displayOutputChunks, last.Attempt, last.Stream, last.Sequence, kind, value); err != nil {
 			return err
 		}
 	}
 }
 
-func writeTaskDisplay(ctx context.Context, tx *sqlx.Tx, attempt, stream string, sequence int64, kind, value string) error {
+func writeOutputChunks(ctx context.Context, tx *sqlx.Tx, table, attempt, stream string, sequence int64, kind, value string) error {
 	if len(value) == 0 {
 		return nil
 	}
-	query := tx.Rebind(`INSERT INTO errand_display_chunks(attempt_id,stream_id,sequence,byte_offset,kind,total_bytes,data)
+	query := tx.Rebind("INSERT INTO " + table + `(attempt_id,stream_id,sequence,byte_offset,kind,total_bytes,data)
  VALUES(?,?,?,?,?,?,?)`)
-	// An empty last chunk represents a cursor at EOF on an exact chunk boundary.
-	for offset := 0; offset <= len(value); offset += outputChunkBytes {
+	for offset := 0; offset < len(value); offset += outputChunkBytes {
 		end := min(offset+outputChunkBytes, len(value))
 		if _, err := tx.ExecContext(ctx, query, attempt, stream, sequence, offset, kind, len(value), []byte(value[offset:end])); err != nil {
 			return err

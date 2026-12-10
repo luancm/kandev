@@ -2,19 +2,17 @@ package errands
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"math"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/jmoiron/sqlx"
 	"github.com/kandev/kandev/internal/agentctl/types/deliverylimits"
-	"github.com/kandev/kandev/internal/db/dialect"
 )
 
 const (
 	rawOutputCursorPrefix = "raw."
-	rawOutputChunkBytes   = 8 << 10
 	rawOutputFrameBytes   = 128
 	rawOutputCursorBytes  = 256
 	errandPageCap         = 64 << 10
@@ -45,42 +43,51 @@ func (s *Store) ReadPosition(ctx context.Context, o Origin, id string, after int
 	if after < 0 || limit < 1 || limit > outputPageRows || (resume != "" && after != 0) {
 		return page, ErrConflict
 	}
-	err := s.parent(ctx, o, id, func(tx *sqlx.Tx, r record) error {
-		detail, err := r.detail(ctx, tx)
-		if err != nil {
-			return err
-		}
-		page.Detail = detail
-		page.Output = []Frame{}
-		if after == math.MaxInt64 {
-			return nil
-		}
-		cursor := outputCursor{Attempt: r.ID, Sequence: after + 1}
-		if resume != "" {
-			raw, ok := strings.CutPrefix(resume, rawOutputCursorPrefix)
-			if !ok || raw == "" {
-				return ErrConflict
-			}
-			cursor, err = decodeOutputCursor(raw, r.ID)
-			if err != nil || cursor.Offset < 1 || int64(cursor.Offset) >= deliverylimits.MaxEventBytes {
-				return ErrConflict
-			}
-		}
-		return appendRawOutput(ctx, tx, r.StreamID, &page, cursor, limit)
-	})
+	tx, err := s.pool.Reader().BeginTxx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return page, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	r, err := getParentRecord(ctx, tx, o, id)
+	if err != nil {
+		return page, err
+	}
+	page.Detail, err = r.detail(ctx, tx)
+	if err != nil {
+		return page, err
+	}
+	page.Output = []Frame{}
+	if after == math.MaxInt64 {
+		return page, nil
+	}
+	cursor, err := rawOutputCursor(r.ID, after, resume)
+	if err != nil {
+		return page, err
+	}
+	window, err := readOutputWindow(ctx, tx, rawOutputChunks, r.StreamID, cursor, limit)
+	if err != nil {
+		return page, err
+	}
+	err = appendRawOutput(&page, window, cursor.Attempt)
 	return page, err
 }
 
-func appendRawOutput(ctx context.Context, tx *sqlx.Tx, stream string, page *Page, c outputCursor, limit int) error {
-	var sequences []int64
-	// Lookahead fetches only keys. A chunk is read only after reserving its
-	// maximum encoded size in the remaining response budget.
-	if err := tx.SelectContext(ctx, &sequences, tx.Rebind(outputSequenceKeys), c.Attempt, stream, c.Sequence, limit+1); err != nil {
-		return err
+func rawOutputCursor(attempt string, after int64, resume string) (outputCursor, error) {
+	if resume == "" {
+		return outputCursor{Attempt: attempt, Sequence: after + 1}, nil
 	}
-	if c.Offset > 0 && (len(sequences) == 0 || sequences[0] != c.Sequence) {
-		return ErrConflict
+	raw, ok := strings.CutPrefix(resume, rawOutputCursorPrefix)
+	if !ok || raw == "" {
+		return outputCursor{}, ErrConflict
 	}
+	cursor, err := decodeOutputCursor(raw, attempt)
+	if err != nil || cursor.Offset < 1 || int64(cursor.Offset) >= deliverylimits.MaxEventBytes {
+		return outputCursor{}, ErrConflict
+	}
+	return cursor, nil
+}
+
+func appendRawOutput(page *Page, window outputWindow, attempt string) error {
 	body, err := json.Marshal(page)
 	if err != nil {
 		return err
@@ -89,56 +96,32 @@ func appendRawOutput(ctx context.Context, tx *sqlx.Tx, stream string, page *Page
 	if budget < rawOutputFrameBytes+6*utf8.UTFMax {
 		return ErrConflict
 	}
-	for i, seq := range sequences {
-		size := min(rawOutputChunkBytes, (budget-rawOutputFrameBytes)/6)
-		if i == limit || size < utf8.UTFMax {
-			page.Next = page.Output[len(page.Output)-1].Sequence
+	var last int64
+	for _, frame := range window.frames {
+		size := min(outputChunkBytes, (budget-rawOutputFrameBytes)/6)
+		if size < utf8.UTFMax || len(frame.Data) == 0 {
+			page.Next = last
 			return nil
 		}
-		offset := 0
-		if seq == c.Sequence {
-			offset = c.Offset
-		}
-		frame, more, err := readRawOutputChunk(ctx, tx, c.Attempt, stream, seq, offset, size)
+		text, err := outputFragment(frame.Data, size, frame.TotalBytes-frame.Offset)
 		if err != nil {
 			return err
 		}
-		encoded, err := json.Marshal(frame)
+		out := Frame{Sequence: frame.Sequence, Offset: frame.Offset, Frame: text}
+		encoded, err := json.Marshal(out)
 		if err != nil {
 			return err
 		}
-		page.Output = append(page.Output, frame)
+		page.Output = append(page.Output, out)
 		budget -= len(encoded) + 1
-		if more {
-			page.NextChunkCursor = rawOutputCursorPrefix + (outputCursor{c.Attempt, seq, offset + len(frame.Frame)}).encode()
+		if end := frame.Offset + len(text); end < frame.TotalBytes {
+			page.NextChunkCursor = rawOutputCursorPrefix + (outputCursor{attempt, frame.Sequence, end}).encode()
 			return nil
 		}
+		last = frame.Sequence
+	}
+	if window.next != 0 {
+		page.Next = last
 	}
 	return nil
-}
-
-func readRawOutputChunk(ctx context.Context, tx *sqlx.Tx, attempt, stream string, sequence int64, offset, size int) (Frame, bool, error) {
-	frame := Frame{Sequence: sequence, Offset: offset}
-	value := "CAST(frame AS BLOB)"
-	if dialect.IsPostgres(tx.DriverName()) {
-		value = "convert_to(frame,'UTF8')"
-	}
-	query := "SELECT substr(" + value + ",?,?) FROM errand_events WHERE attempt_id=? AND stream_id=? AND sequence=?"
-	var data []byte
-	err := tx.GetContext(ctx, &data, tx.Rebind(query), offset+1, size+1, attempt, stream, sequence)
-	if err != nil {
-		return frame, false, err
-	}
-	more := len(data) > size
-	if more {
-		for size > 0 && !utf8.RuneStart(data[size]) {
-			size--
-		}
-		data = data[:size]
-	}
-	if len(data) == 0 || !utf8.Valid(data) {
-		return frame, false, ErrConflict
-	}
-	frame.Frame = string(data)
-	return frame, more, nil
 }

@@ -17,7 +17,7 @@ import (
 
 // @covers AC-TASKS-ERRANDS-005.3 AC-TASKS-ERRANDS-007.3
 func TestErrandUpgrade(t *testing.T) {
-	for _, legacy := range []string{"raw", "projected", "projected-after-rollback"} {
+	for _, legacy := range []string{"raw", "projected", "projected-after-rollback", "chunked-display"} {
 		t.Run(legacy, func(t *testing.T) {
 			withDatabases(t, func(t *testing.T, f *fixture) {
 				checkErrandUpgrade(t, f, legacy)
@@ -35,7 +35,8 @@ func checkErrandUpgrade(t *testing.T, f *fixture, legacyShape string) {
 	boundary := errands.Boundary{Manager: "fixture", Boot: "boot", SliceInvocation: "slice", ServiceInvocation: "service", Device: 1, DirectoryInode: 2, EventsInode: 3}
 	require.NoError(t, f.store.Bind(ctx, active, boundary))
 	require.NoError(t, f.store.Start(ctx, active))
-	require.NoError(t, f.store.RecordFrame(ctx, active, outputEvent(active, 1, "kept after restart")))
+	first := outputEvent(active, 1, "kept after restart")
+	require.NoError(t, f.store.RecordFrame(ctx, active, first))
 	large := outputEvent(active, 2, "")
 	large.Type = streams.EventTypeToolUpdate
 	large.ToolName = "read"
@@ -62,6 +63,8 @@ func checkErrandUpgrade(t *testing.T, f *fixture, legacyShape string) {
 	require.NoError(t, err)
 
 	legacy := f.pool.Writer()
+	firstFrame, err := json.Marshal(first)
+	require.NoError(t, err)
 	canonical, err := json.Marshal(large)
 	require.NoError(t, err)
 	prepareLegacyOutput(t, f, active, pending, want, legacyShape)
@@ -81,7 +84,7 @@ func checkErrandUpgrade(t *testing.T, f *fixture, legacyShape string) {
 		VALUES ('ordinary-message','sibling','task','ordinary-turn','user','original prompt','message',?,?)`), now, now)
 
 	for range 2 {
-		checkUpgradedErrands(t, f, active, pending, inputID, want)
+		checkUpgradedErrands(t, f, active, pending, inputID, want, []string{string(firstFrame), string(canonical)})
 		var frame string
 		require.NoError(t, legacy.Get(&frame, legacy.Rebind("SELECT frame FROM errand_events WHERE attempt_id=? AND stream_id=? AND sequence=2"), active.ID, active.StreamID))
 		require.Equal(t, string(canonical), frame)
@@ -92,6 +95,17 @@ func prepareLegacyOutput(t *testing.T, f *fixture, active, pending errands.Attem
 	t.Helper()
 	legacy := f.pool.Writer()
 	replay := legacyShape == "projected-after-rollback"
+	if !replay {
+		legacy.MustExec("DROP TABLE errand_raw_chunks")
+		legacy.MustExec("DROP INDEX idx_errand_raw_backfill")
+		legacy.MustExec("ALTER TABLE errand_events DROP COLUMN raw_projected")
+	}
+	if legacyShape == "chunked-display" {
+		legacy.MustExec(legacy.Rebind(`INSERT INTO errand_events(attempt_id,stream_id,sequence,frame)
+			VALUES (?,?,17,'{"type":"message_chunk","text":"last historical entry"}')`), pending.ID, pending.StreamID)
+		seedHistoryDisplay(t, legacy, pending, 17, "message_chunk", "last historical entry")
+		return
+	}
 	if !replay {
 		legacy.MustExec("DROP TABLE errand_display_chunks")
 	}
@@ -127,7 +141,7 @@ func prepareLegacyOutput(t *testing.T, f *fixture, active, pending errands.Attem
 	legacy.MustExec(legacy.Rebind(lastFrame), `{"type":"message_chunk","text":"last historical entry"}`, pending.ID, pending.StreamID)
 }
 
-func checkUpgradedErrands(t *testing.T, f *fixture, active, pending errands.Attempt, inputID, display string) {
+func checkUpgradedErrands(t *testing.T, f *fixture, active, pending errands.Attempt, inputID, display string, canonical []string) {
 	t.Helper()
 	ctx := t.Context()
 	pool := f.reopen()
@@ -138,10 +152,7 @@ func checkUpgradedErrands(t *testing.T, f *fixture, active, pending errands.Atte
 	require.Equal(t, "writer_stop_unverified", detail.RecoveryReason)
 	require.Nil(t, detail.Stop)
 	require.ErrorContains(t, store.FenceTaskCleanup(ctx, f.origin.TaskID), "confirmed errand writer stop")
-	frames, err := store.Read(ctx, f.origin, active.ErrandID, 0, 1)
-	require.NoError(t, err)
-	require.Len(t, frames.Output, 1)
-	require.Contains(t, frames.Output[0].Frame, "kept after restart")
+	checkRawCursor(t, store, f.origin, active, canonical)
 	assertPagedToolOutput(t, store, active, display)
 
 	detail, err = store.Get(ctx, f.origin, pending.ErrandID)
@@ -153,6 +164,8 @@ func checkUpgradedErrands(t *testing.T, f *fixture, active, pending errands.Atte
 	var last []byte
 	require.NoError(t, reader.Get(&last, reader.Rebind("SELECT data FROM errand_display_chunks WHERE attempt_id=? AND stream_id=? AND sequence=17 AND byte_offset=0"), pending.ID, pending.StreamID))
 	require.Equal(t, "last historical entry", string(last))
+	require.NoError(t, reader.Get(&last, reader.Rebind("SELECT data FROM errand_raw_chunks WHERE attempt_id=? AND stream_id=? AND sequence=17 AND byte_offset=0"), pending.ID, pending.StreamID))
+	require.JSONEq(t, `{"type":"message_chunk","text":"last historical entry"}`, string(last))
 	var storedBytes int
 	require.NoError(t, reader.Get(&storedBytes, reader.Rebind("SELECT SUM(length(data)) FROM errand_display_chunks WHERE attempt_id=? AND stream_id=? AND sequence=2"), active.ID, active.StreamID))
 	require.Equal(t, len(display), storedBytes)

@@ -49,16 +49,7 @@ func appendOwnedFrame(ctx context.Context, tx *sqlx.Tx, r record, a Attempt, seq
 	if seq != last+1 || (r.Phase != phaseStarting && !setup) {
 		return ErrConflict
 	}
-	kind, value, err := displayFrame(frame)
-	if err != nil {
-		return err
-	}
-	const insert = "INSERT INTO errand_events(attempt_id,stream_id,sequence,frame) VALUES(?,?,?,?)"
-	_, err = tx.ExecContext(ctx, tx.Rebind(insert), a.ID, a.StreamID, seq, frame)
-	if err != nil {
-		return err
-	}
-	if err := writeTaskDisplay(ctx, tx, a.ID, a.StreamID, seq, kind, value); err != nil {
+	if err := persistOutputFrame(ctx, tx, a, seq, frame); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errand_attempts SET cursor_seq=? WHERE id=?"), seq, a.ID)
@@ -66,6 +57,22 @@ func appendOwnedFrame(ctx context.Context, tx *sqlx.Tx, r record, a Attempt, seq
 		return err
 	}
 	return recordTerminalFrame(ctx, tx, r, event.Type, seq)
+}
+
+func persistOutputFrame(ctx context.Context, tx *sqlx.Tx, a Attempt, seq int64, frame string) error {
+	kind, value, err := displayFrame(frame)
+	if err != nil {
+		return err
+	}
+	const insert = "INSERT INTO errand_events(attempt_id,stream_id,sequence,frame,raw_projected) VALUES(?,?,?,?,1)"
+	_, err = tx.ExecContext(ctx, tx.Rebind(insert), a.ID, a.StreamID, seq, frame)
+	if err != nil {
+		return err
+	}
+	if err := writeOutputChunks(ctx, tx, displayOutputChunks, a.ID, a.StreamID, seq, kind, value); err != nil {
+		return err
+	}
+	return writeOutputChunks(ctx, tx, rawOutputChunks, a.ID, a.StreamID, seq, "", frame)
 }
 
 func recordTerminalFrame(ctx context.Context, tx *sqlx.Tx, r record, kind string, seq int64) error {
