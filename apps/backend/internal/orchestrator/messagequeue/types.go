@@ -332,12 +332,20 @@ const (
 	DeliveryProtocolLegacy = "legacy"
 )
 
+// IsErrandReturn identifies the server-owned immutable managed report.
+func (m *QueuedMessage) IsErrandReturn() bool {
+	return m != nil && m.QueuedBy == QueuedByServer && isManagedInputQueueEntry(m) && m.Metadata[metadataManagedInputOrigin] == "errand" && m.Metadata[MetadataManagedInputID] == m.ID
+}
+
 // DeliverySubmission returns the claim's protocol and immutable submission
 // identity. The values are empty for queue implementations without durable
 // claim persistence.
 func (m *QueuedMessage) DeliverySubmission() (protocol, submissionID, payloadHash string) {
 	if m == nil {
 		return "", "", ""
+	}
+	if m.IsErrandReturn() {
+		return DeliveryProtocolV1, "prompt:errand-return:" + m.ID, ""
 	}
 	return m.deliveryProtocol, m.deliverySubmissionID, m.deliveryPayloadHash
 }

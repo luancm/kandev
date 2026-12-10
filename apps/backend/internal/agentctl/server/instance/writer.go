@@ -34,10 +34,14 @@ func (m *Manager) stopWriter(ctx context.Context, inst *Instance, token string) 
 	return m.stopInstance(ctx, inst.ID, inst)
 }
 
-func (m *Manager) StopWriter(ctx context.Context, id, token string) (types.WriterBoundary, error) {
+func (m *Manager) StopWriter(ctx context.Context, id, token string, expected types.WriterBoundary) (types.WriterBoundary, error) {
 	inst, ok := m.GetInstance(id)
 	if !ok {
 		return types.WriterBoundary{}, ErrWriterUnavailable
+	}
+	b, _, err := inst.WriterBoundary(token)
+	if err != nil || !expected.Valid() || expected != b {
+		return types.WriterBoundary{}, errors.Join(err, ErrWriterUnavailable)
 	}
 	if err := m.stopWriter(ctx, inst, token); err != nil {
 		return types.WriterBoundary{}, err

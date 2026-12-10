@@ -80,8 +80,8 @@ func (r *permissionRuntime) PromptErrand(ctx context.Context, w errands.Work, ad
 	}
 }
 
-func (r *permissionRuntime) StopWriter(ctx context.Context, id, token string) (types.WriterStatus, error) {
-	if id != r.attempt.ExecutionID || token != r.attempt.Token {
+func (r *permissionRuntime) StopWriter(ctx context.Context, id, token string, expected types.WriterBoundary) (types.WriterStatus, error) {
+	if id != r.attempt.ExecutionID || token != r.attempt.Token || expected != r.boundary {
 		return types.WriterStatus{}, errands.ErrConflict
 	}
 	if err := r.manager.StopForTeardown(ctx); err != nil {
@@ -162,7 +162,9 @@ func permissionParentDispatcher(t *testing.T, store *errands.Store, configured e
 	h := handlers.NewHandlers(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, log)
 	h.SetErrands(store)
 
-	h.SetErrandQualification(func(context.Context, string, string) (errands.Profile, error) { return configured, nil })
+	h.SetErrandQualification(func(context.Context, string, string, errands.Profile) (errands.Profile, error) {
+		return configured, nil
+	})
 	dispatcher := ws.NewDispatcher()
 	h.RegisterHandlers(dispatcher)
 	ctx := scope.WithPrincipal(t.Context(), scope.Principal{WorkspaceID: "ws", CallerTaskID: "task", CallerSessionID: "parent", Surface: profile.SurfaceKanbanTask})

@@ -33,7 +33,7 @@ func (s *Store) ReadTask(ctx context.Context, scope TaskScope, id string) (Detai
 	if err != nil {
 		return Detail{}, err
 	}
-	return r.detail()
+	return r.detail(ctx, tx)
 }
 
 func (s *Store) CancelTask(ctx context.Context, scope TaskScope, id string) (Detail, error) {
@@ -50,6 +50,7 @@ func (s *Store) CancelTask(ctx context.Context, scope TaskScope, id string) (Det
 
 // Summary holds the small fields needed while an entry is visible.
 type Summary struct {
+	WakeDisposition
 	ID          string `db:"id" json:"errand_id"`
 	Profile     string `db:"profile_id" json:"profile_id"`
 	Model       string `db:"model" json:"model"`
@@ -78,5 +79,25 @@ func (s *Store) ReadTaskSummaries(ctx context.Context, scope TaskScope, ids []st
 		return nil, err
 	}
 	err = db.SelectContext(ctx, &out, db.Rebind(query), args...)
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	var queued []string
+	for _, row := range out {
+		if row.ReturnState == "queued" {
+			queued = append(queued, row.ID)
+		}
+	}
+	if len(queued) == 0 {
+		return out, nil
+	}
+	wakes, err := readWakeReceipts(ctx, db, queued)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].WakeDisposition = wakes[out[i].ID]
+		out[i].ReturnState = visibleReturn(out[i].ReturnState, out[i].WakeDisposition)
+	}
+	return out, nil
 }

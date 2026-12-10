@@ -12,6 +12,7 @@ import (
 const outcomeCancelled = "cancelled"
 const phaseAllocating = "allocating"
 const phaseBound = "bound"
+const phaseStarting = "starting"
 
 type Boundary = types.WriterBoundary
 
@@ -22,10 +23,12 @@ type StopReceipt struct {
 }
 
 type Detail struct {
+	WakeDisposition
 	ID          string              `json:"errand_id"`
 	State       string              `json:"state"`
 	Phase       string              `json:"phase"`
 	Brief       Brief               `json:"brief"`
+	Logical     string              `json:"logical_profile,omitempty"`
 	Profile     string              `json:"profile_id"`
 	Model       string              `json:"model"`
 	ReturnState string              `json:"return_state,omitempty"`
@@ -48,6 +51,7 @@ type record struct {
 	Path        string
 	Incarnation string
 	Brief       string
+	Logical     string
 	Profile     string
 	Model       string
 	ReturnState string
@@ -56,11 +60,19 @@ type record struct {
 
 const ownedRecord = `SELECT a.id,a.errand_id,a.token,a.phase,a.environment_id,a.generation,a.execution_id,a.submission_id,a.stream_id,
  e.workspace_id AS workspace,e.task_id AS task,e.session_id AS session,e.incarnation_id AS incarnation,
- e.state,e.intent,e.report,e.brief,e.profile_id AS profile,e.model,COALESCE(o.state,'') AS returnstate,COALESCE(o.receipt_id,'') AS receiptid,a.stop_receipt AS receipt,a.boundary,a.selection,a.workspace_path AS path
+ e.state,e.intent,e.report,e.brief,COALESCE(NULLIF(e.logical_profile_id,''),e.profile_id) AS logical,e.profile_id AS profile,e.model,COALESCE(o.state,'') AS returnstate,COALESCE(o.receipt_id,'') AS receiptid,a.stop_receipt AS receipt,a.boundary,a.selection,a.workspace_path AS path
  FROM errand_attempts a JOIN errands e ON e.id=a.errand_id LEFT JOIN errand_returns o ON o.errand_id=e.id `
 
-func (r record) detail() (Detail, error) {
-	d := Detail{ID: r.ErrandID, State: r.State, Phase: r.Phase, Profile: r.Profile, Model: r.Model, ReturnState: r.ReturnState, ReceiptID: r.ReceiptID}
+func (r record) detail(ctx context.Context, tx *sqlx.Tx) (Detail, error) {
+	d := Detail{ID: r.ErrandID, State: r.State, Phase: r.Phase, Logical: r.Logical, Profile: r.Profile, Model: r.Model, ReturnState: r.ReturnState, ReceiptID: r.ReceiptID}
+	if r.ReturnState == "queued" {
+		wakes, err := readWakeReceipts(ctx, tx, []string{r.ErrandID})
+		if err != nil {
+			return Detail{}, err
+		}
+		d.WakeDisposition = wakes[r.ErrandID]
+		d.ReturnState = visibleReturn(d.ReturnState, d.WakeDisposition)
+	}
 	if r.Phase == "released" {
 		d.Phase = "settled"
 	}
@@ -95,7 +107,7 @@ func (s *Store) parent(ctx context.Context, o Origin, id string, work func(*sqlx
 
 func (s *Store) Get(ctx context.Context, o Origin, id string) (Detail, error) {
 	var d Detail
-	err := s.parent(ctx, o, id, func(_ *sqlx.Tx, r record) error { var err error; d, err = r.detail(); return err })
+	err := s.parent(ctx, o, id, func(tx *sqlx.Tx, r record) error { var err error; d, err = r.detail(ctx, tx); return err })
 	return d, err
 }
 

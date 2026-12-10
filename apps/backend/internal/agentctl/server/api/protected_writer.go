@@ -34,15 +34,18 @@ func (m *ControlServer) handleWriter(c *gin.Context) {
 	switch c.Param("operation") {
 	case "status":
 		reply.Boundary, reply.Stopped, err = inst.WriterBoundary(token)
-	case "stop":
+	case types.WriterBoundaryStop:
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 15*time.Second)
 		defer cancel()
-		reply.Boundary, err = m.instMgr.StopWriter(ctx, id, token)
+		expected, ok := readWriterBoundary(c)
+		if !ok {
+			return
+		}
+		reply.Boundary, err = m.instMgr.StopWriter(ctx, id, token, expected)
 		reply.Stopped = err == nil
 	case writerRelease:
-		var b types.WriterBoundary
-		if c.ShouldBindJSON(&b) != nil || !b.Valid() {
-			c.AbortWithStatus(http.StatusBadRequest)
+		b, ok := readWriterBoundary(c)
+		if !ok {
 			return
 		}
 		err = m.instMgr.ReleaseWriter(c.Request.Context(), id, token, b)
@@ -63,6 +66,15 @@ func (m *ControlServer) handleWriter(c *gin.Context) {
 	c.JSON(http.StatusOK, reply)
 }
 
+func readWriterBoundary(c *gin.Context) (types.WriterBoundary, bool) {
+	var b types.WriterBoundary
+	if c.ShouldBindJSON(&b) != nil || !b.Valid() {
+		c.AbortWithStatus(http.StatusBadRequest)
+		return types.WriterBoundary{}, false
+	}
+	return b, true
+}
+
 func (m *ControlServer) qualifyWriter(c *gin.Context) {
 	if !c.GetBool(controlAuthorizationConsumedContextKey) {
 		c.AbortWithStatus(http.StatusForbidden)
@@ -75,5 +87,5 @@ func (m *ControlServer) qualifyWriter(c *gin.Context) {
 		c.AbortWithStatus(http.StatusConflict)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"command": cmd, "qualified": true})
+	c.JSON(http.StatusOK, gin.H{"command": cmd, "qualified": true, "stop_operation": types.WriterBoundaryStop})
 }

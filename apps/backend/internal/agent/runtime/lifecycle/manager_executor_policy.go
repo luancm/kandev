@@ -2,12 +2,15 @@ package lifecycle
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/containerd/errdefs"
 
 	"github.com/kandev/kandev/internal/agent/executor"
+	"github.com/kandev/kandev/internal/errands"
 	"github.com/kandev/kandev/internal/executors/policy"
 	"github.com/kandev/kandev/internal/task/models"
 )
@@ -110,6 +113,10 @@ func (m *Manager) DrainExecutionPolicy(ctx context.Context) error {
 	var errs []error
 	for _, execution := range m.executionStore.List() {
 		if m.CheckExecutionPolicy(executionPolicyType(execution)) != nil {
+			if execution.Owner.Kind == ExecutionOwnerErrand {
+				errs = append(errs, m.stopPolicyErrand(ctx, execution.Owner, execution.ID))
+				continue
+			}
 			errs = append(errs, m.StopAgentWithReason(ctx, execution.ID, stopReasonExecutorPolicy, forceExecutorPolicyStop(execution.RuntimeName)))
 		}
 	}
@@ -129,6 +136,10 @@ func (m *Manager) drainPolicyInventory(ctx context.Context) error {
 	for _, record := range rows {
 		if record == nil || record.Runtime == executor.NameDocker ||
 			isTerminalExecutorRunningStatus(record.Status) || m.CheckExecutionPolicy(recordedExecutorType(record)) == nil {
+			continue
+		}
+		if strings.HasPrefix(record.SessionID, "errand:") {
+			errs = append(errs, m.stopPolicyErrandInventory(ctx, record))
 			continue
 		}
 		if !remoteRecoveryOwnerUnsupported(record) {
@@ -231,4 +242,30 @@ func (m *Manager) stopPolicyDockerRecord(ctx context.Context, row *models.Execut
 		return errors.New("docker container ownership could not be confirmed")
 	}
 	return client.StopContainer(ctx, row.ContainerID, dockerStopContainerTimeout)
+}
+
+func (m *Manager) stopPolicyErrand(ctx context.Context, owner ExecutionOwner, executionID string) error {
+	if m.streamManager == nil || m.streamManager.errandFrames == nil {
+		return errands.ErrUnavailable
+	}
+	a := errands.Attempt{ID: owner.AttemptID, ErrandID: owner.ErrandID, Token: owner.AllocationToken, Generation: owner.CheckoutGeneration, ExecutionID: executionID}
+	return m.streamManager.errandFrames.StopForExecutorPolicy(ctx, a, errands.Origin{TaskID: owner.TaskID, WorkspaceID: owner.WorkspaceID}, owner.AgentProfileID, m)
+}
+
+func (m *Manager) stopPolicyErrandInventory(ctx context.Context, row *models.ExecutorRunning) error {
+	raw, err := json.Marshal(row.Metadata[runExecutionOwnerMetadataKey])
+	if err != nil {
+		return err
+	}
+	var owner ExecutionOwner
+	if err = json.Unmarshal(raw, &owner); err != nil {
+		return err
+	}
+	if owner.Kind != ExecutionOwnerErrand || owner.inventoryID("") != row.SessionID || row.Runtime != executor.NameStandalone {
+		return errands.ErrUnavailable
+	}
+	if err = m.stopPolicyErrand(ctx, owner, row.AgentExecutionID); err != nil {
+		return err
+	}
+	return m.repairPersistedStandaloneRow(ctx, row)
 }

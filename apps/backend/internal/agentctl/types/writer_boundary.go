@@ -10,6 +10,8 @@ func (b WriterBoundary) Valid() bool {
 	return b.Manager != "" && b.Boot != "" && b.SliceInvocation != "" && b.ServiceInvocation != "" && b.Device != 0 && b.DirectoryInode != 0 && b.EventsInode != 0
 }
 
+const WriterBoundaryStop = "stop-boundary"
+
 const WriterAllocationHeader = "X-Kandev-Writer-Allocation"
 
 type WriterStatus struct {

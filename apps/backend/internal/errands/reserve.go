@@ -25,7 +25,7 @@ type Brief struct {
 	AgentProfile  string   `json:"agent_profile,omitempty"`
 }
 
-type Profile struct{ ID, Model string }
+type Profile struct{ ID, Model, Logical string }
 type Attempt struct {
 	ID            string `db:"id"`
 	ErrandID      string `db:"errand_id"`
@@ -89,6 +89,10 @@ func (b Brief) valid(size int) bool {
 }
 
 func (s *Store) Reserve(ctx context.Context, o Origin, b Brief, p Profile) (Attempt, bool, error) {
+	return s.reserve(ctx, o, b, p, nil)
+}
+
+func (s *Store) reserve(ctx context.Context, o Origin, b Brief, p Profile, origin *originBinding) (Attempt, bool, error) {
 	var a Attempt
 	body, err := json.Marshal(b)
 	if err != nil {
@@ -120,6 +124,9 @@ func (s *Store) Reserve(ctx context.Context, o Origin, b Brief, p Profile) (Atte
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
+		if err := origin.verify(ctx, tx, o, b, p); err != nil {
+			return err
+		}
 		a, mutation, err = createReservation(ctx, tx, o, b, p, inc, body)
 		return err
 	})
@@ -149,8 +156,8 @@ func createReservation(ctx context.Context, tx *sqlx.Tx, o Origin, b Brief, p Pr
 		return Attempt{}, nil, err
 	}
 	a := Attempt{ID: uuid.NewString(), ErrandID: uuid.NewString(), Token: uuid.NewString(), Phase: "reserved", EnvironmentID: snap.Environment, Generation: snap.Generation, ExecutionID: uuid.NewString(), SubmissionID: "prompt:" + uuid.NewString(), StreamID: uuid.NewString()}
-	_, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO errands(id,workspace_id,task_id,session_id,incarnation_id,origin_turn_id,request_id,fingerprint,brief,profile_id,model,state,created_at)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,'starting',?)`), a.ErrandID, o.WorkspaceID, o.TaskID, o.SessionID, inc, turn, b.RequestID, digest(string(body)), string(body), p.ID, p.Model, time.Now().UTC())
+	_, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO errands(id,workspace_id,task_id,session_id,incarnation_id,origin_turn_id,request_id,fingerprint,brief,profile_id,model,logical_profile_id,state,created_at)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'starting',?)`), a.ErrandID, o.WorkspaceID, o.TaskID, o.SessionID, inc, turn, b.RequestID, digest(string(body)), string(body), p.ID, p.Model, p.Logical, time.Now().UTC())
 	if err != nil {
 		return Attempt{}, nil, err
 	}

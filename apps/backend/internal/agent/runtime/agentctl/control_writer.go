@@ -16,8 +16,8 @@ func (c *ControlClient) WriterStatus(ctx context.Context, id, token string) (typ
 	return c.writerRequest(ctx, id, token, "status", nil)
 }
 
-func (c *ControlClient) StopWriter(ctx context.Context, id, token string) (types.WriterStatus, error) {
-	return c.writerRequest(ctx, id, token, "stop", nil)
+func (c *ControlClient) StopWriter(ctx context.Context, id, token string, expected types.WriterBoundary) (types.WriterStatus, error) {
+	return c.writerRequest(ctx, id, token, types.WriterBoundaryStop, &expected)
 }
 
 func (c *ControlClient) ReleaseWriter(ctx context.Context, id, token string, b types.WriterBoundary) error {
@@ -63,7 +63,7 @@ func validateWriterStatus(s types.WriterStatus, id, token, op string) error {
 	if !s.Boundary.Valid() || s.ExecutionID != id || s.AllocationToken != token {
 		return errors.New("protected writer response lacks matching identity")
 	}
-	if op == "stop" && (!s.Stopped || !s.PlacementClosed || !s.StartsDrained || !s.Empty) {
+	if op == types.WriterBoundaryStop && (!s.Stopped || !s.PlacementClosed || !s.StartsDrained || !s.Empty) {
 		return errors.New("protected writer response lacks stop evidence")
 	}
 	return nil
@@ -82,10 +82,11 @@ func (c *ControlClient) QualifyWriter(ctx context.Context, command string) error
 	}
 	defer func() { _ = resp.Body.Close() }()
 	var profile struct {
-		Command   string
-		Qualified bool
+		Command       string
+		Qualified     bool
+		StopOperation string `json:"stop_operation"`
 	}
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&profile) != nil || profile.Command != command || command == "" || !profile.Qualified {
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&profile) != nil || profile.Command != command || command == "" || !profile.Qualified || profile.StopOperation != types.WriterBoundaryStop {
 		return errors.New("standalone peer could not qualify the protected writer")
 	}
 	return nil

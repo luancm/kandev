@@ -128,3 +128,19 @@ func (out errandReturn) verifyReplay(ctx context.Context, tx *sqlx.Tx, identity 
 	}
 	return nil
 }
+
+func retireRemovedErrand(ctx context.Context, tx *sqlx.Tx, msg QueuedMessage) error {
+	if msg.QueuedBy != QueuedByServer || msg.Metadata[metadataManagedInputOrigin] != "errand" {
+		return nil
+	}
+	state, reason := ManagedInputStateCancelled, "user_removed"
+	if msg.IsDeliveryAttempted() {
+		state, reason = ManagedInputStateUncertain, "dispatch_attempted_without_receipt"
+	}
+	res, err := tx.ExecContext(ctx, tx.Rebind(`UPDATE managed_input_receipts SET state=?,outcome=?,updated_at=?
+ WHERE input_id=? AND task_id=? AND session_id=? AND origin='errand' AND state='accepted'`), state, reason, time.Now().UTC(), msg.ID, msg.TaskID, msg.SessionID)
+	if err != nil {
+		return err
+	}
+	return requireOneManagedInputRow(res)
+}

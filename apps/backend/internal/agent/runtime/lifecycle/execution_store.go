@@ -84,6 +84,9 @@ func (s *ExecutionStore) Add(execution *AgentExecution) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if existing := s.executions[execution.ID]; existing != nil && existing != execution && (existing.Owner.Kind == ExecutionOwnerErrand || execution.Owner.Kind == ExecutionOwnerErrand) {
+		return errors.New("protected execution is already tracked")
+	}
 	if execution.SessionID != "" {
 		if existingID, exists := s.bySession[execution.SessionID]; exists && existingID != execution.ID {
 			return fmt.Errorf("%w: session=%s existing=%s new=%s",

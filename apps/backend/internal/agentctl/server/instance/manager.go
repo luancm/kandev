@@ -721,6 +721,9 @@ func (m *Manager) StopInstance(ctx context.Context, id string) error {
 	if !ok {
 		return fmt.Errorf("instance %s not found", id)
 	}
+	if inst.HasProtectedWriter() {
+		return ErrInstanceBusy
+	}
 	return m.stopInstance(ctx, id, inst)
 }
 
@@ -938,7 +941,11 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 		}
 	}
 	for _, id := range ids {
-		if err := m.StopInstance(ctx, id); err != nil {
+		inst, ok := m.GetInstance(id)
+		if !ok {
+			continue
+		}
+		if err := m.stopInstance(ctx, id, inst); err != nil {
 			m.logger.Error("error stopping instance during shutdown",
 				zap.String("instance_id", id),
 				zap.Error(err))
