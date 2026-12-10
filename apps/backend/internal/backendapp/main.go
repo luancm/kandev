@@ -1630,7 +1630,7 @@ func startGatewayAndServe(
 	}
 	log.Info("Orchestrator initialized")
 	if queue := orchestratorSvc.GetMessageQueue(); queue != nil && services.Errands != nil {
-		addCleanup(services.Errands.StartReturns(ctx, queue, orchestratorSvc.NotifyQueuedUserPrompt, log))
+		addCleanup(services.Errands.StartReturns(ctx, queue, orchestratorSvc.CheckQueueAdmissionReadiness, log))
 		addCleanup(services.Errands.StartWorkers(ctx, lifecycleMgr, log))
 	}
 

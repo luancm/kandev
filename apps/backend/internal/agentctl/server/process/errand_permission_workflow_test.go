@@ -124,11 +124,13 @@ func TestErrandHostWorktreePermissionWorkflow(t *testing.T) {
 	queue, err := messagequeue.NewSQLiteRepository(conn, conn)
 	require.NoError(t, err)
 	wakes := make(chan string, 1)
-	stopReturns := store.StartReturns(ctx, messagequeue.NewService(queue, 10, log), func(_ context.Context, task, session string) { wakes <- task + "/" + session }, log)
+	stopReturns := store.StartReturns(ctx, messagequeue.NewService(queue, 10, log), func(_ context.Context, id messagequeue.QueueSessionIdentity) {
+		wakes <- id.TaskID + "/" + id.SessionID + "/" + id.SessionIncarnationID
+	}, log)
 	t.Cleanup(func() { require.NoError(t, stopReturns()) })
 	select {
 	case who := <-wakes:
-		require.Equal(t, "task/parent", who)
+		require.Equal(t, "task/parent/inc-parent", who)
 	case <-time.After(10 * time.Second):
 		t.Fatal("no blocked return")
 	}
