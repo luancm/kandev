@@ -1,7 +1,13 @@
 import pt from "../../../src/locales/pt-pt/task.json";
 import common from "../../../src/locales/pt-pt/common.json";
 import { test, expect } from "../../fixtures/test-base";
-import { blockedReport, makeErrandTask, outputMarker, retainBlockedReport } from "./errand-fixture";
+import {
+  blockedReport,
+  errandReadingPosition,
+  makeErrandTask,
+  outputMarker,
+  retainBlockedReport,
+} from "./errand-fixture";
 
 // @covers AC-TASKS-ERRANDS-006.1
 // @covers AC-TASKS-ERRANDS-006.3
@@ -11,13 +17,19 @@ test("inspect errand pages and return to the same conversation on a phone", asyn
   backend,
   testPage,
 }, testInfo) => {
-  const { task, id, cleanup } = await makeErrandTask(apiClient, seedData, backend);
+  const { task, id, cleanup } = await makeErrandTask(apiClient, seedData, backend, true);
   try {
     const cdp = await testPage.context().newCDPSession(testPage);
     await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
     await testPage.goto(`/t/${task.id}`);
     await expect(testPage.getByTestId("mobile-task-errand-count")).toHaveText("1 errand");
-    const inspect = testPage.getByTestId("errand-entry").getByRole("button", { name: "Inspect" });
+    const entry = testPage.getByTestId("errand-entry");
+    await entry.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await expect(entry).toContainText("fixture-model");
+    const beforeInspect = await errandReadingPosition(entry);
+    expect(beforeInspect.scrollTop).toBeGreaterThan(0);
+    expect(beforeInspect.remaining).toBeGreaterThan(0);
+    const inspect = entry.getByRole("button", { name: "Inspect" });
     await inspect.tap();
     const detail = testPage.getByTestId("errand-phone-detail");
     await expect(detail).toContainText("Worker observation 1");
@@ -66,6 +78,11 @@ test("inspect errand pages and return to the same conversation on a phone", asyn
     await detail.getByRole("button", { name: "Back", exact: true }).tap();
     await expect(detail).toHaveCount(0);
     await expect(inspect).toBeFocused();
+    await expect
+      .poll(async () =>
+        Math.abs((await errandReadingPosition(entry)).offset - beforeInspect.offset),
+      )
+      .toBeLessThan(3);
     await expect(testPage).toHaveURL(new RegExp(`/t/${task.id}(?:\\?|$)`));
   } finally {
     cleanup();

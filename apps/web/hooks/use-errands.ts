@@ -48,6 +48,7 @@ export function useErrandSummaries(
   const [visible, setVisible] = useState<string[]>([]);
   const [snapshot, setSnapshot] = useState<{ scope: typeof scope; entries: SummarySnapshot }>();
   const [revision, setRevision] = useState(0);
+  const activeRead = useRef<AbortController>(null);
   const markVisible = useCallback((id: string, value: boolean) => {
     setVisible((current) => {
       if (current.includes(id) === value) return current;
@@ -55,6 +56,11 @@ export function useErrandSummaries(
     });
   }, []);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
+  const invalidate = useCallback(() => {
+    activeRead.current?.abort();
+    setSnapshot(undefined);
+    refresh();
+  }, [refresh]);
 
   useEffect(() => {
     if (!connected || !taskId || visible.length === 0) {
@@ -63,10 +69,11 @@ export function useErrandSummaries(
     }
     const ids = visible.slice(0, maxVisibleEntries);
     const controller = new AbortController();
+    activeRead.current = controller;
     const { signal } = controller;
     let timer: ReturnType<typeof setTimeout>;
     async function read() {
-      if (!taskId) return;
+      if (!taskId || signal.aborted) return;
       try {
         const entries = await readErrandSummaries(taskId, ids, signal);
         if (signal.aborted) return;
@@ -89,6 +96,7 @@ export function useErrandSummaries(
     void read();
     return () => {
       controller.abort();
+      activeRead.current = null;
       clearTimeout(timer);
     };
   }, [taskId, visible, revision, connected, scope]);
@@ -97,6 +105,7 @@ export function useErrandSummaries(
     snapshot: visible.length && snapshot?.scope === scope ? snapshot.entries : {},
     markVisible,
     refresh,
+    invalidate,
   };
 }
 

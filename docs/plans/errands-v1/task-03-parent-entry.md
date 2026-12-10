@@ -181,4 +181,18 @@ git diff --check
 
 The existing first-use detail uses a localized text placeholder during initial loading. The design calls for a skeleton, so this discrepancy is part of the 03a handoff to the parent.
 
+**03b review.** Independent Standards and Spec reviews covered `e8de1e291c..9cde31065d` on `feature/finish-errand-recove-szc`. The bounded fix clears the visible summary batch and aborts its in-flight request after a detail or output denial. A batch that denies the selected errand also clears its open report, retained page and cursor. The desktop pane moves focus to Close when recovery removes the focused detail control, so Escape still returns focus to Inspect. Chromium reproduced all three defects before the fix. The guarded tests also checked that Close and Back preserve the position of an entry midway through a scrollable parent transcript.
+
+The rebuilt web candidate passed 19 Vitest cases, typecheck, changed-file Oxlint, i18n checks, Chromium 8/8 at 1280 × 720 including the 767/768 px boundary case, and Pixel 5 3/3 at 393 × 727. The phone recovery checks retained the 34 px bottom inset and minimum 44 px action targets. Browser tests reused the backend binaries and scoped preflight from the original 03b run. The Go and live Codex ACP results above come from that original handoff. Review logs, screenshots and normal commit hook output are under `evidence/03b/review/` in the task workspace.
+
+```bash
+bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-web.sh
+(cd apps/web && bash ../../../evidence/03b/verify-scope.sh pnpm run build:e2e)
+bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-browser.sh chromium --output ../../../evidence/03b/review/chromium
+bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-browser.sh mobile-chrome --output ../../../evidence/03b/review/mobile-chrome
+node scripts/validate-public-docs.mjs
+python3 scripts/list-docs.py validate
+git diff --check
+```
+
 Delivery is local. Parent integration and the separate scaling work order follow this handoff.

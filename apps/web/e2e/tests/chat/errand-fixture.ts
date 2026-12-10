@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
+import type { Locator } from "@playwright/test";
 import type { BackendContext } from "../../fixtures/backend";
 import type { SeedData } from "../../fixtures/test-base";
 import type { ApiClient } from "../../helpers/api-client";
@@ -9,7 +10,24 @@ import { waitForAgentMessage } from "../../helpers/session";
 export const briefName = "Trace the retry failure";
 export const outputMarker = "First error: retry budget exhausted";
 
-export async function makeErrandTask(api: ApiClient, seed: SeedData, backend: BackendContext) {
+export function errandReadingPosition(entry: Locator) {
+  return entry.evaluate((element) => {
+    const transcript = element.closest(".chat-message-list");
+    if (!transcript) throw new Error("Missing parent transcript");
+    return {
+      offset: element.getBoundingClientRect().top - transcript.getBoundingClientRect().top,
+      scrollTop: transcript.scrollTop,
+      remaining: transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop,
+    };
+  });
+}
+
+export async function makeErrandTask(
+  api: ApiClient,
+  seed: SeedData,
+  backend: BackendContext,
+  withHistory = false,
+) {
   const task = await api.createTaskWithAgent(
     seed.workspaceId,
     "Errand parent",
@@ -23,8 +41,10 @@ export async function makeErrandTask(api: ApiClient, seed: SeedData, backend: Ba
   );
   if (!task.session_id) throw new Error("Missing errand parent session");
   await waitForAgentMessage(api, task.session_id, "Parent kept reviewing the handler.");
+  if (withHistory) await api.seedAgentMessages(task.session_id, 16, "Earlier parent note");
   const fixture = seedErrand(backend, task.id, task.session_id);
-  return { task, ...fixture };
+  if (withHistory) await api.seedAgentMessages(task.session_id, 16, "Later parent note");
+  return { task, sessionId: task.session_id, ...fixture };
 }
 
 export function seedErrand(backend: BackendContext, task: string, session: string) {
