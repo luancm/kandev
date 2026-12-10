@@ -158,6 +158,56 @@ func TestErrandSparseOutputAdvancesWithinPageLimit(t *testing.T) {
 	})
 }
 
+// @covers AC-TASKS-ERRANDS-007.2
+func TestErrandMixedOutputAdvancesWithinPageLimit(t *testing.T) {
+	withDatabases(t, func(t *testing.T, f *fixture) {
+		ctx := t.Context()
+		active, _, err := f.store.Reserve(ctx, f.origin, f.brief, f.profile)
+		require.NoError(t, err)
+		writer := f.pool.Writer()
+		seed := writer.Rebind("INSERT INTO errand_events(attempt_id,stream_id,sequence,frame,display_kind,display_text) VALUES(?,?,?,?,?,?)")
+		const escapedText = "<\x00λ\u2028"
+		visible, err := json.Marshal(map[string]string{"type": "message_chunk", "text": escapedText})
+		require.NoError(t, err)
+		hidden, err := json.Marshal(map[string]string{"type": "session_status", "text": strings.Repeat("<aλ", 10000)})
+		require.NoError(t, err)
+		for i := 1; i <= 6; i += 2 {
+			writer.MustExec(seed, active.ID, active.StreamID, i, string(visible), "message_chunk", []byte(escapedText))
+			writer.MustExec(seed, active.ID, active.StreamID, i+1, string(hidden), "", []byte(""))
+		}
+
+		scope := errands.TaskScope{WorkspaceID: f.origin.WorkspaceID, TaskID: f.origin.TaskID}
+		reader := f.pool.Reader()
+		const limit = 2
+		var cursor string
+		for i := int64(1); i <= 5; i += limit {
+			var keys []int64
+			require.NoError(t, reader.Select(&keys, reader.Rebind(outputSelect), active.ID, active.StreamID, i, limit+1))
+			expected := []int64{i, i + 1}
+			if i < 5 {
+				expected = append(expected, i+2)
+			}
+			require.Equal(t, expected, keys)
+
+			page, err := f.store.ReadTaskOutput(ctx, scope, active.ErrandID, cursor, limit)
+			require.NoError(t, err)
+			require.Equal(t, []errands.OutputItem{{Sequence: i, Kind: "message_chunk", Text: escapedText}}, page.Items)
+			body, err := json.Marshal(page)
+			require.NoError(t, err)
+			require.LessOrEqual(t, len(body), 64<<10)
+			require.Contains(t, string(body), "\\u003c\\u0000λ\\u2028")
+			if i < 5 {
+				require.NotEmpty(t, page.Next)
+				require.NotEqual(t, cursor, page.Next)
+			} else {
+				require.Empty(t, page.Next)
+			}
+			t.Logf("page_start=%d key_rows=%d visible_items=%d json_bytes=%d", i, len(keys), len(page.Items), len(body))
+			cursor = page.Next
+		}
+	})
+}
+
 func explainHistory(t *testing.T, reader *sqlx.DB, active errands.Attempt, limit int) {
 	t.Helper()
 	args := []any{active.ID, active.StreamID, limit + 1, limit + 1}

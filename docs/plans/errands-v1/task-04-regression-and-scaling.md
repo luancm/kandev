@@ -1,7 +1,7 @@
 ---
 id: "04-regression-and-scaling"
 title: "Verify upgrades, ordinary paths and bounded history"
-status: implemented
+status: blocked
 wave: 5
 depends_on:
   - "02-recovery-and-return"
@@ -60,7 +60,7 @@ Collect the baseline and candidate measurements with feature-local Go fixtures a
 (cd apps/backend && go run -trimpath ./cmd/sqlguard ./internal)
 (cd apps/backend && go test -trimpath -race ./internal/persistence/storeconformance -count=1)
 (cd apps/backend && KANDEV_TEST_POSTGRES_DSN="${KANDEV_TEST_POSTGRES_DSN:?set an isolated PostgreSQL test DSN}" go test -trimpath -race ./internal/errands/... ./internal/persistence/storeconformance -count=1)
-(cd apps/backend && go test -trimpath ./internal/backendapp -run '^TestErrandBoundedReads$' -bench '^BenchmarkErrandHistory$' -benchtime=3x -count=1)
+(cd apps/backend && KANDEV_TEST_POSTGRES_DSN="${KANDEV_TEST_POSTGRES_DSN:?set an isolated PostgreSQL test DSN}" go test -trimpath ./internal/errands -run '^TestErrand(BoundedReads|SparseOutputAdvancesWithinPageLimit|MixedOutputAdvancesWithinPageLimit|AgentOutputByteCap)$' -bench '^BenchmarkErrandHistory$' -benchtime=3x -count=1)
 (cd apps/web && pnpm e2e:run --project chromium tests/chat/errands.spec.ts tests/session/transient-retry.spec.ts tests/session/resilient-output-delivery.spec.ts)
 (cd apps/web && pnpm e2e:run --no-build --project mobile-chrome tests/chat/mobile-errands.spec.ts tests/session/mobile-transient-retry.spec.ts tests/session/mobile-resilient-output-delivery.spec.ts)
 python3 scripts/list-docs.py validate
@@ -135,3 +135,13 @@ The table uses SQLite 3.51.1, PostgreSQL 16.16, and local Chromium. The SQL key 
 | 1,000 | 200 | 201 / 200 | 4,200 | 16,398 | 15,998 | 200 / 4,200 | 3.31 ms / 8.67 ms | 8.1 ms |
 | 10,000 | 50 | 51 / 50 | 1,050 | 4,145 | 4,045 | 50 / 1,050 | 1.28 ms / 3.40 ms | 1.8 ms |
 | 10,000 | 200 | 201 / 200 | 4,200 | 16,398 | 15,998 | 200 / 4,200 | 3.35 ms / 8.41 ms | 2.6 ms |
+
+### Review disposition
+
+The fresh review used `15438ab6f86d7f6972f2e3c1c3247e50198855c3` and the same pinned upstream comparison. The mixed two-record page fixture interleaves visible escaped text and oversized control frames. Both stores returned 3, 3, and 2 sequence keys including lookahead, and each page displayed one item. The cursors advanced to the next visible item and exhausted the stream. Serialized pages used 182, 182, and 90 bytes in each store.
+
+The database-source and deletion gates remain open. SQLite 3.51.1 returned an 8,193-byte slice but allocated 40,012 bytes for a 40,000-byte source and 1,000,012 bytes for a 1,000,000-byte source. The earlier SQL measurements establish the bytes transferred to Go. The review probe measures the additional engine-side materialization.
+
+The two-store deletion probe admitted an Errand report and deleted the task before dispatch. The FIFO row disappeared, the managed receipt stayed accepted, and one Errand remained after restart and the cleanup fence. The cleanup predicate also omits exact terminal delivery evidence already recognized by wake reconciliation. Separately, an indexed active-attempt query is still needed for the once-per-second worker poll. The current query scanned retained attempts and took 16, 10,017, and 100,017 SQLite VM steps at 0, 1,000, and 10,000 completed Errands with no pending work.
+
+The accepted Linux ADR's current eligibility wording matches the final single-profile admission and placement-refusal results. Reproduction commands and logs for the three findings are in `../evidence/wo04/handoff.md`. The parent owns routing and integration.
