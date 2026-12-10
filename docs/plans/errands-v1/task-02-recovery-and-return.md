@@ -99,6 +99,8 @@ The managed-input storage is reusable but its plugin-facing service is installat
 
 ## Results
 
+All seven reopened review findings have local fixes on `feature/recover-errands-and-h66`. Commit `e7a93e09bb` handles exact-origin return and protocol negotiation. Commit `94d7649021e614bac400bd9ec98ab133b91c7596` implements protected terminal replay and original-attempt retries. Both passed local verification and hooks. The parent owns integration. The reopened matrix and commands are in the final section.
+
 Work ran on `feature/recover-errands-and-h66` from the reviewed integration `40fb65455e39aa14c74a4f65b02a98db3c4d223a`. The parent owns integration. Local commits `3e86d97499033078a6280d123593865da2926eb9` and `f608a8e6c8758df7a664af21cab4fef83c5265c6` recover FIFO readiness and publish compact entries and canonical reports from their source transactions. Commit `1364aa87564b52d6465b4531b85611fe547626f4` implements protected reattachment, policy drain, pinned profile selection, dispatch fencing and wake recovery. All implementation commit hooks passed.
 
 | Scenario | Evidence |
@@ -175,3 +177,41 @@ From `apps/backend`, the following commands used the earlier isolated PostgreSQL
 The first command reproduced all three regressions on both stores. The return race suite passed in 18.463 s and the implementation commit passed hooks. The third command failed at the original allocation's stop receipt after the fixture restored runtime availability. The regression remains local for the retry slice.
 
 Integration remains on hold. The instance closes HTTP before process teardown, which can still append journal events. The ordinary retained-delivery route refuses reads for every inventoried execution, including a stopped protected handle awaiting receipt commit. The parent received the proposed attempt- and boundary-scoped replay contract. Final journal projection and the two recovery retry findings remain open.
+
+### Protected journal and recovery retry verification
+
+The parent approved read-only replay on the stopped attempt's retained control handle. Recovery starts at the durable SQL cursor. A terminal candidate stays attached until every sequence through the drained journal frontier is durable. The terminal transaction checks that cursor, records it in the stop receipt and creates the immutable return. The manager then releases the handle. The same allocation remains responsible across a lost create reply, a transient store error or temporary control loss.
+
+| Review case | Failure injection and evidence |
+| --- | --- |
+| Candidate before the last frame | A report precedes two journal frames. Fresh SQLite and PostgreSQL services retain the first frame across missing-tail, gap, wrong-incarnation and wrong-submission reads. A healthy retry settles the original candidate with cursor 2 and a single outbox entry. |
+| Executor-policy drain | Disabling Host Worktree uses the attempt owner and records the late shutdown frame and exact stop receipt. Active, recovered and unavailable owners exercise the existing policy and inventory gates. |
+| Retained storage identity | A producer commits after the first teardown deadline. Missing or substituted storage at capture, a missing retained object during replay, and altered control identities all prevent positive confirmation. Recovery accepts the original journal object after its path is restored. The fixture also compacts that journal before stopping it. |
+| Startup and allocation retries | A temporarily unreadable attempt record and an unavailable bound runtime recover the same stream and submission. A returning unbound allocation settles with its original boundary after either a service restart or a lost create reply. |
+| Exact-origin return | Two open Chromium pages consume the compact entry and canonical report for idle and busy origins during a real Codex ACP backend restart. The worker edits once. The busy origin waits, then consumes the identified submission after an injected lost acceptance link. A second restart adds zero turns. The positive final cursor equals the count of stored output frames. |
+| Replaced FIFO head and dispatch | The earlier reopened return commit retires an obsolete head, commits cleanup when a successor remains busy, exposes the unavailable-origin reason and negotiates the parent protocol while retaining submission identity. |
+
+The focused reds reproduced a missing reattachment after a transient SQL read, a bound runtime that never recovered, an unbound runtime that returned without settling, a policy-drained attempt with zero late frames, and an accepted replacement journal file. The transient faults were removed before the final assertions.
+
+From `apps/backend`, the following commands use the isolated PostgreSQL and bounded systemd launcher documented above. Each heavy command holds the shared verification lock.
+
+```sh
+verify=../../../evidence/wo02/review-run
+bridge=/tmp/wo01-close-48qEIT1R/bridge/node_modules/.bin/codex-acp
+web=/home/luancm/.kandev/tasks/make-errands-usable_esg7y61d/kandev/apps/web/dist
+"$verify" go test -trimpath -count=1 ./internal/errands -run '^TestErrandRecoveryBeforePrompt$/lost-create-reply/SQLite'
+"$verify" go test -trimpath -count=1 ./internal/agentctl/server/process -run '^TestErrandRecoveryStoppedJournalOwner$'
+"$verify" go test -trimpath -count=1 ./internal/errands ./internal/agentctl/server/process -run 'TestErrandRecovery(BeforePrompt|StoppedJournalOwner)'
+"$verify" go test -trimpath -race -count=1 ./internal/agentctl/journal
+"$verify" go test -trimpath -race -count=1 ./internal/errands/... ./internal/agent/runtime/lifecycle ./internal/agentctl/server/process ./internal/agentctl/server/instance ./internal/backendapp ./internal/agentctl/server/api -run 'TestErrand|TestManagerJournalCloses|TestExecutorPolicy|TestPolicyRejects|Test.*WriterBoundary'
+"$verify" env KANDEV_TEST_USER_SYSTEMD=1 KANDEV_TEST_PINNED_CODEX_ACP="$bridge" go test -trimpath -race ./internal/agentctl/server/instance -run '^TestProtectedCodexInstanceStop$' -count=1 -v
+"$verify" env KANDEV_TEST_ERRAND_WEB_DIST="$web" KANDEV_ERRAND_LIVE_AGENT=codex-acp KANDEV_TEST_PINNED_CODEX_ACP="$bridge" go test -trimpath -race -v -count=1 -timeout=18m ./internal/backendapp -run '^TestErrand(RecoveryRetainedCodex|ReturnLostProviderReceipt)$'
+"$verify" go test -trimpath -race ./internal/persistence/storeconformance ./internal/persistence/requiredstores -count=1
+"$verify" go run -trimpath ./cmd/sqlguard ./internal
+flock /tmp/kandev-errands-mvp-verify.lock systemd-run --user --scope --quiet -p MemoryHigh=10500M -p MemoryMax=11500M -p MemorySwapMax=256M -p CPUQuota=200% env GOMAXPROCS=2 GOMEMLIMIT=6GiB GOFLAGS=-p=1 go test -trimpath '-gcflags=github.com/kandev/kandev/internal/orchestrator=-N -l -c=1' -race -count=1 ./internal/orchestrator ./internal/orchestrator/messagequeue ./internal/mcp/handlers -run 'Test.*(Errand|ManagedInput|SessionAdmission|MessageTask|CheckQueueAdmissionReadiness)'
+flock /tmp/kandev-errands-mvp-verify.lock systemd-run --user --scope --quiet -p MemoryHigh=10500M -p MemoryMax=11500M -p MemorySwapMax=256M -p CPUQuota=200% env GOFLAGS="-trimpath -p=1 '-gcflags=github.com/kandev/kandev/internal/orchestrator=-N -l -c=1'" GOMAXPROCS=2 GOMEMLIMIT=6GiB golangci-lint run ./internal/agent/runtime/agentctl ./internal/agent/runtime/lifecycle ./internal/agentctl/server/api ./internal/agentctl/server/instance ./internal/agentctl/server/process ./internal/agentctl/types ./internal/agentctl/journal ./internal/backendapp ./internal/errands --new-from-rev=93c6a72a1d639120817c3192624a4cc93eded058 --timeout=18m --concurrency=2
+```
+
+On `94d7649021`, the targeted retry and storage identity cases passed (16.569 s and 0.175 s). The full journal race suite passed in 17.469 s. The six-package race gate passed, including Errands on both stores in 77.442 s. The orchestrator, queue and MCP race cases passed in 1.894 s, 1.741 s and 17.812 s. The protected Linux writer stopped at 6 bytes on its original slice (events inode 808239, 6.81 s).
+
+The final qualified Codex and Chromium runs passed for the idle origin (105.59 s, receipt `a89721dd-d527-4c5b-877f-2b8616a269c2`) and busy origin with a lost acceptance link (109.67 s, receipt `85e20eb7-1dcc-4497-b59d-defdd04c4ee9`). Exact attempt, execution, stream and submission IDs are in `../evidence/wo02/review-final-live.log`. Both runs used SQLite. Real SQLite and PostgreSQL covered the transaction and failure matrix. Store conformance and required stores passed in 220.849 s and 19.982 s. SQL guard exited 0, changed-package lint reported zero issues, and the private PostgreSQL server was stopped. From the repository root, `python3 scripts/lint-spec-files.py --all`, `python3 scripts/list-docs.py validate`, `git diff --check` and `git diff --cached --check` passed. The approved stopped-journal read contract is recorded in the owning system design.
