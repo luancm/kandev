@@ -49,7 +49,7 @@ flowchart LR
 | 1 | [Host Worktree](task-01-host-worktree.md) | T3 | Authenticated start/get/cancel, actual tool worker, dirty checkout/live sibling, isolated output/journals, once-only return. `TestErrandHostWorktree*` and schema conformance. | blocked on Linux writer-stop proof |
 | 03a | [First contributor interaction](task-03-parent-entry.md) | T2 | Inspect and cancel from the parent on desktop and phone. Show what a real report helped the parent decide. Capture this evidence for the final PR description. | pending, depends on 01 proof |
 | 02 | [Identity and recovery](task-02-recovery-and-return.md) | T3 | Restart real stores/services, stale allocation, missing-runtime stop, immutable A/B returns, queue barriers and receipts. `TestErrandRecovery*` / `TestErrandReturn*`. | pending, depends on 03a handoff |
-| 03b | [Recovery states and accessibility](task-03-parent-entry.md) | T2 | Exercise return and reconnect states against the integrated backend and finish the desktop/phone acceptance cases. | pending, depends on 02 |
+| 03b | [Recovery states and accessibility](task-03-parent-entry.md) | T2 | Exercise return and reconnect states against the integrated backend and finish the desktop/phone acceptance cases. | verified locally, parent integration pending |
 | 04 | [Regression and scaling](task-04-regression-and-scaling.md) | T2 | Integrated desktop/phone runs, adjacent lifecycle callers, SQLite/PostgreSQL upgrade, 0/1,000/10,000 fixed-page measurements. | pending, depends on completed 03 |
 
 Work order 03 spans two handoffs. Record its first usable interaction before beginning recovery. Keep the work order open through its second handoff. After verification through 04, the parent hands over the integrated branch, SHA, checks, limitations and proposed PR text. All pull requests, including drafts, remain unopened. The original November 26 package is preserved at `68573ca360`; the delivery branch starts from canonical main `b581c31ac5`.
@@ -163,7 +163,7 @@ The test names/paths below are planned additions, not existing passing tests. De
 
 - [ ] [Task 01: Host Worktree launch, report and stop](task-01-host-worktree.md)
 - [ ] [Task 02: Identity, recovery and original-session return](task-02-recovery-and-return.md)
-- [ ] [Task 03: Desktop and phone parent entry](task-03-parent-entry.md)
+- [x] [Task 03: Desktop and phone parent entry](task-03-parent-entry.md)
 - [ ] [Task 04: Regression, upgrades and bounded history](task-04-regression-and-scaling.md)
 
 ## Risks and review decisions
