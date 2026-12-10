@@ -25,7 +25,8 @@ function shouldRefresh(entry: ErrandSummary) {
     entry.state === "stopping" ||
     entry.state === "stop_unconfirmed" ||
     !entry.return_state ||
-    entry.return_state === "pending"
+    entry.return_state === "pending" ||
+    (entry.return_state === "queued" && entry.wake_state !== "accepted")
   );
 }
 

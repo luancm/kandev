@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { BackendContext } from "../../fixtures/backend";
 import type { SeedData } from "../../fixtures/test-base";
@@ -103,4 +103,52 @@ export function seedErrand(backend: BackendContext, task: string, session: strin
       }
     },
   };
+}
+
+export const blockedReport = {
+  outcome: "blocked",
+  summary: "The retry trace needs a source selection.",
+  evidence: ["retry.log:21 recorded HTTP 503."],
+  touched_paths: ["notes/retry-findings.md"],
+  decision_needed: "Choose the caller or server trace.",
+};
+
+export function retainBlockedReport(backend: BackendContext, id: string) {
+  const db = new DatabaseSync(join(backend.tmpDir, "kandev.db"));
+  const payload = JSON.stringify(blockedReport);
+  try {
+    db.exec("PRAGMA busy_timeout=5000; BEGIN IMMEDIATE");
+    // Simulate a settled report from a replaced origin. The production return worker
+    // must retire the pending outbox entry and leave the report available for inspection.
+    db.prepare(
+      "UPDATE errands SET state='blocked',intent='blocked',incarnation_id=?,report=? WHERE id=?",
+    ).run(randomUUID(), payload, id);
+    db.prepare("UPDATE errand_attempts SET phase='released',stop_receipt=? WHERE errand_id=?").run(
+      JSON.stringify({ Class: "linux_cgroup_v2", Empty: true }),
+      id,
+    );
+    db.prepare(
+      "INSERT INTO errand_returns (errand_id,input_id,message_id,occurrence_key,payload,digest) VALUES (?,?,?,?,?,?)",
+    ).run(
+      id,
+      randomUUID(),
+      randomUUID(),
+      `errand:${id}:result:v1`,
+      payload,
+      createHash("sha256").update(payload).digest("hex"),
+    );
+    db.exec("COMMIT");
+  } finally {
+    db.close();
+  }
+}
+
+export function revokeErrandScope(backend: BackendContext, id: string) {
+  const db = new DatabaseSync(join(backend.tmpDir, "kandev.db"));
+  try {
+    db.exec("PRAGMA busy_timeout=5000");
+    db.prepare("UPDATE errands SET workspace_id=? WHERE id=?").run(randomUUID(), id);
+  } finally {
+    db.close();
+  }
 }

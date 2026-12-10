@@ -16,6 +16,9 @@ export type ErrandSummary = {
   model: string;
   state: ErrandState;
   return_state?: "pending" | "queued" | "unavailable";
+  wake_state?: "queued" | "accepted" | "unavailable" | "uncertain";
+  wake_reason?: string;
+  recovery_reason?: string;
   report_summary?: string;
 };
 

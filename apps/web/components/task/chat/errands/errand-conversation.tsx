@@ -57,8 +57,9 @@ export function ErrandConversationScope({
     [incarnation],
   );
   const close = useCallback(() => {
+    const entry = trigger.current;
     setActive(undefined);
-    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => entry?.focus({ preventScroll: true }));
   }, []);
   const scope = useMemo(
     () => (taskId ? { taskId, snapshot, markVisible, inspect, refresh } : null),

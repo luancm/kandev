@@ -1,5 +1,5 @@
 import { test, expect } from "../../fixtures/test-base";
-import { makeErrandTask, outputMarker } from "./errand-fixture";
+import { makeErrandTask, outputMarker, revokeErrandScope } from "./errand-fixture";
 
 // @covers AC-TASKS-ERRANDS-006.1
 // @covers AC-TASKS-ERRANDS-006.2
@@ -39,6 +39,126 @@ test("inspect paged errand output and request cancellation from the parent conve
     await expect(detail).toHaveCount(0);
     await expect(entry.getByRole("button", { name: "Inspect" })).toBeFocused();
     await expect(testPage).toHaveURL(new RegExp(`/t/${task.id}(?:\\?|$)`));
+  } finally {
+    cleanup();
+  }
+});
+
+// @covers AC-TASKS-ERRANDS-005.3, AC-TASKS-ERRANDS-006.2, AC-TASKS-ERRANDS-007.1
+test("reauthorize the selected worker page across recovery and scope loss", async ({
+  apiClient,
+  seedData,
+  backend,
+  testPage,
+}, testInfo) => {
+  const { task, id, cleanup } = await makeErrandTask(apiClient, seedData, backend);
+  const outputPath = `/api/v1/tasks/${task.id}/errands/${id}/output`;
+  const detailPath = `/api/v1/tasks/${task.id}/errands/${id}`;
+  const context = testPage.context();
+  try {
+    await testPage.goto(`/t/${task.id}`);
+    const inspect = testPage.getByTestId("errand-entry").getByRole("button", { name: "Inspect" });
+    await inspect.press("Enter");
+    const detail = testPage.getByTestId("errand-desktop-detail");
+    await expect(detail.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+    const loadMore = detail.getByRole("button", { name: "Load more" });
+    await expect(loadMore).toBeEnabled();
+
+    await testPage.route(`**${outputPath}?*after=*`, (route) => route.fulfill({ status: 503 }), {
+      times: 1,
+    });
+    await loadMore.click();
+    await expect(detail.getByRole("alert")).toHaveText("Could not load worker output.");
+    await expect(detail).toContainText("Worker observation 1");
+    const retried = testPage.waitForResponse(
+      (response) => new URL(response.url()).pathname === outputPath && response.ok(),
+    );
+    await detail.getByRole("button", { name: "Retry", exact: true }).click();
+    const cursor = new URL((await retried).url()).searchParams.get("after");
+    expect(cursor).toBeTruthy();
+    await expect(detail.getByText(outputMarker, { exact: true })).toBeInViewport();
+
+    await context.setOffline(true);
+    await backend.restart();
+    await expect(detail.getByRole("status")).toHaveText("Reconnecting...");
+    await expect(detail.getByText(outputMarker, { exact: true })).toHaveCount(0);
+    const reloaded = testPage.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === outputPath && url.searchParams.get("after") === cursor && response.ok()
+      );
+    });
+    await context.setOffline(false);
+    expect(await (await reloaded).json()).toMatchObject({
+      items: expect.arrayContaining([expect.objectContaining({ text: outputMarker })]),
+    });
+    await expect(detail).toContainText("Stop unconfirmed");
+    await expect(
+      detail.getByText(
+        /Could not reach the worker|Could not verify the original worker|Could not confirm that the worker/,
+      ),
+    ).toBeInViewport();
+    await expect(detail).toContainText("Partial edits may remain in the checkout.");
+    const retryStop = detail.getByRole("button", { name: "Retry stop" });
+    const retry = testPage.waitForResponse(
+      (response) =>
+        response.url().endsWith(`${detailPath}/cancel`) && response.request().method() === "POST",
+    );
+    await retryStop.click();
+    expect(await (await retry).json()).toMatchObject({ errand_id: id, state: "stop_unconfirmed" });
+    await testPage.screenshot({ path: testInfo.outputPath("errand-desktop-recovery.png") });
+
+    await context.setOffline(true);
+    await backend.restart();
+    await expect(detail.getByRole("status")).toHaveText("Reconnecting...");
+    revokeErrandScope(backend, id);
+    const denied = testPage.waitForResponse(
+      (response) => response.url().endsWith(detailPath) && response.status() === 404,
+    );
+    await context.setOffline(false);
+    expect(await (await denied).json()).toEqual({ error: "errand unavailable" });
+    await expect(detail.getByRole("status")).toHaveText("Errand unavailable.");
+    await expect(detail.getByText(outputMarker, { exact: true })).toHaveCount(0);
+    await expect(detail.getByRole("button", { name: "Retry stop" })).toHaveCount(0);
+    await detail.getByRole("button", { name: "Close", exact: true }).press("Escape");
+    await expect(inspect).toBeFocused();
+  } finally {
+    await context.setOffline(false);
+    cleanup();
+  }
+});
+
+// @covers AC-TASKS-ERRANDS-006.3
+test("keeps the phone detail at 767 pixels with a mouse and uses the side pane at 768", async ({
+  apiClient,
+  seedData,
+  backend,
+  testPage,
+}) => {
+  const { task, cleanup } = await makeErrandTask(apiClient, seedData, backend);
+  try {
+    await testPage.setViewportSize({ width: 767, height: 720 });
+    await testPage.goto(`/t/${task.id}`);
+    expect(await testPage.evaluate(() => matchMedia("(pointer:fine)").matches)).toBe(true);
+    const inspect = testPage.getByTestId("errand-entry").getByRole("button", { name: "Inspect" });
+    await inspect.press("Enter");
+    const phone = testPage.getByTestId("errand-phone-detail");
+    const back = phone.getByRole("button", { name: "Back", exact: true });
+    await expect(back).toBeFocused();
+    await expect
+      .poll(() => phone.boundingBox())
+      .toMatchObject({ x: 0, y: 0, width: 767, height: 720 });
+    expect((await back.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await back.press("Escape");
+    await expect(inspect).toBeFocused();
+
+    await testPage.setViewportSize({ width: 768, height: 720 });
+    await inspect.press("Enter");
+    const pane = testPage.getByTestId("errand-desktop-detail");
+    await expect(pane).toBeVisible();
+    await expect(phone).toHaveCount(0);
+    await expect(pane.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+    expect((await pane.boundingBox())?.width).toBeLessThan(768);
   } finally {
     cleanup();
   }
