@@ -21,7 +21,7 @@ func (s *Store) visitRetained(ctx context.Context, after *string, visit func(Att
 		var page []Attempt
 		q := s.pool.Reader()
 		err := q.SelectContext(ctx, &page, q.Rebind(`SELECT a.id,a.errand_id,a.execution_id,a.token FROM errand_attempts a
- WHERE a.phase IN ('allocating','bound','starting') AND a.stop_receipt='' AND a.id>? ORDER BY a.id LIMIT 32`), *after)
+ WHERE `+recoveryCandidate+` AND a.id>? ORDER BY a.id LIMIT 32`), *after)
 		if err != nil {
 			return err
 		}

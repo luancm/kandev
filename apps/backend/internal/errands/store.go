@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS errands (
  intent TEXT NOT NULL DEFAULT '', report TEXT NOT NULL DEFAULT '', created_at TIMESTAMP NOT NULL,
  UNIQUE(session_id,incarnation_id,request_id)
 );
+CREATE INDEX IF NOT EXISTS idx_errands_task ON errands(task_id);
 CREATE INDEX IF NOT EXISTS idx_errands_origin ON errands(session_id,incarnation_id,created_at,id);
 CREATE TABLE IF NOT EXISTS errand_attempts (
  id TEXT PRIMARY KEY, errand_id TEXT UNIQUE NOT NULL REFERENCES errands(id) ON DELETE CASCADE,
@@ -39,7 +40,10 @@ CREATE TABLE IF NOT EXISTS errand_attempts (
  slice_invocation TEXT UNIQUE, service_invocation TEXT UNIQUE, boundary TEXT NOT NULL DEFAULT '', stop_receipt TEXT NOT NULL DEFAULT '', cursor_seq BIGINT NOT NULL DEFAULT 0,
  FOREIGN KEY(attached_environment,owner_id,generation) REFERENCES task_environments(id,task_id,ownership_generation)
 );
-CREATE INDEX IF NOT EXISTS idx_errand_recovery_phase ON errand_attempts(phase,id);
+CREATE INDEX IF NOT EXISTS idx_errand_pending_launch ON errand_attempts(id) WHERE ` + launchCandidate + `;
+CREATE INDEX IF NOT EXISTS idx_errand_pending_stop ON errand_attempts(id) WHERE ` + stopCandidate + `;
+CREATE INDEX IF NOT EXISTS idx_errand_restart_recovery ON errand_attempts(id) WHERE ` + recoveryCandidate + `;
+DROP INDEX IF EXISTS idx_errand_recovery_phase;
 CREATE INDEX IF NOT EXISTS idx_errand_attachments ON errand_attempts(attached_environment,owner_id,generation);
 CREATE TABLE IF NOT EXISTS errand_events (
  attempt_id TEXT NOT NULL REFERENCES errand_attempts(id) ON DELETE CASCADE, stream_id TEXT NOT NULL,

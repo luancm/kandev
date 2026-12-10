@@ -126,7 +126,11 @@ export function seedErrand(backend: BackendContext, task: string, session: strin
       SELECT id,session_id,task_id,origin_turn_id,'agent',?,'errand_ref',created_at,created_at FROM errands WHERE id=?`,
     ).run(briefName, id);
     const insertFrame = db.prepare(
-      "INSERT INTO errand_events (attempt_id,stream_id,sequence,frame,display_kind,display_text) VALUES (?,?,?,?,?,?)",
+      "INSERT INTO errand_events (attempt_id,stream_id,sequence,frame) VALUES (?,?,?,?)",
+    );
+    const insertDisplay = db.prepare(
+      `INSERT INTO errand_display_chunks (attempt_id,stream_id,sequence,byte_offset,kind,total_bytes,data)
+      VALUES (?,?,?,0,?,?,?)`,
     );
     const earlyChunks = ["Worker", " observation 1\n"];
     for (let sequence = 1; sequence <= 40; sequence++) {
@@ -137,14 +141,9 @@ export function seedErrand(backend: BackendContext, task: string, session: strin
           : { type: "message_chunk", text },
       );
       const kind = sequence === 21 ? "tool_update" : "message_chunk";
-      insertFrame.run(
-        attempt,
-        stream,
-        sequence,
-        frame,
-        kind,
-        Buffer.from(sequence === 21 ? outputMarker : text),
-      );
+      const display = Buffer.from(sequence === 21 ? outputMarker : text);
+      insertFrame.run(attempt, stream, sequence, frame);
+      insertDisplay.run(attempt, stream, sequence, kind, display.length, display);
     }
     db.prepare("UPDATE tasks SET errand_count=errand_count+1 WHERE id=?").run(task);
     db.exec("COMMIT");

@@ -40,10 +40,12 @@ func historyFixture(t testing.TB, f *fixture, completed int) (errands.Attempt, [
 		SELECT 'attempt-'||n,'done-'||n,'token-'||n,'settled',environment_id,owner_id,generation,workspace_path,selection,'execution-'||n,'submission-'||n,'stream-'||n
 		FROM seq CROSS JOIN errand_attempts WHERE id=?`, completed, active.ID)
 	const frame = `{"type":"message_chunk","text":"bounded worker output"}`
-	const insert = `INSERT INTO errand_events(attempt_id,stream_id,sequence,frame,display_kind,display_text) `
+	seed("INSERT INTO errand_events(attempt_id,stream_id,sequence,frame) SELECT 'attempt-'||n,'stream-'||n,1,? FROM seq", completed, frame)
+	seed("INSERT INTO errand_events(attempt_id,stream_id,sequence,frame) SELECT ?,?,n,? FROM seq", 10000, active.ID, active.StreamID, frame)
+	const insert = `INSERT INTO errand_display_chunks(attempt_id,stream_id,sequence,byte_offset,kind,total_bytes,data) `
 	value := []byte("bounded worker output")
-	seed(insert+`SELECT 'attempt-'||n,'stream-'||n,1,?,'message_chunk',? FROM seq`, completed, frame, value)
-	seed(insert+`SELECT ?,?,n,?,'message_chunk',? FROM seq`, 10000, active.ID, active.StreamID, frame, value)
+	seed(insert+`SELECT 'attempt-'||n,'stream-'||n,1,0,'message_chunk',?,? FROM seq`, completed, len(value), value)
+	seed(insert+`SELECT ?,?,n,0,'message_chunk',?,? FROM seq`, 10000, active.ID, active.StreamID, len(value), value)
 	require.NoError(t, tx.Commit())
 	_, err = pool.ExecContext(ctx, "ANALYZE errand_events")
 	require.NoError(t, err)
@@ -76,11 +78,19 @@ func checkHistoryByteBoundary(t *testing.T, f *fixture, active errands.Attempt) 
 	require.NoError(t, err)
 	require.Len(t, large, 90034)
 	writer := f.pool.Writer()
-	_, err = writer.ExecContext(t.Context(), writer.Rebind("UPDATE errand_events SET frame=?,display_text=? WHERE attempt_id=? AND stream_id=? AND sequence=1"),
-		string(large), []byte(value), active.ID, active.StreamID)
+	const update = "UPDATE errand_events SET frame=? WHERE attempt_id=? AND stream_id=? AND sequence=?"
+	writer.MustExec(writer.Rebind(update), string(large), active.ID, active.StreamID, 2)
+	const deleteDisplay = "DELETE FROM errand_display_chunks WHERE attempt_id=? AND stream_id=? AND sequence=?"
+	writer.MustExec(writer.Rebind(deleteDisplay), active.ID, active.StreamID, 2)
+	seedHistoryDisplay(t, writer, active, 2, "message_chunk", value)
+	first, err := f.store.ReadTaskOutput(t.Context(), scope, active.ErrandID, "", 1)
 	require.NoError(t, err)
+	require.Len(t, first.Items, 1)
+	require.EqualValues(t, 1, first.Items[0].Sequence)
+	require.NotEmpty(t, first.Next)
+	oversizedCursor := first.Next
 	for _, limit := range []int{50, 200} {
-		page, err := f.store.ReadTaskOutput(t.Context(), scope, active.ErrandID, "", limit)
+		page, err := f.store.ReadTaskOutput(t.Context(), scope, active.ErrandID, oversizedCursor, limit)
 		require.NoError(t, err)
 		body, err := json.Marshal(page)
 		require.NoError(t, err)
@@ -134,13 +144,14 @@ func TestErrandSparseOutputAdvancesWithinPageLimit(t *testing.T) {
 		active, _, err := f.store.Reserve(ctx, f.origin, f.brief, f.profile)
 		require.NoError(t, err)
 		writer := f.pool.Writer()
-		seed := writer.Rebind("INSERT INTO errand_events(attempt_id,stream_id,sequence,frame,display_kind,display_text) VALUES(?,?,?,?,?,?)")
+		seed := writer.Rebind("INSERT INTO errand_events(attempt_id,stream_id,sequence,frame) VALUES(?,?,?,?)")
 		control, err := json.Marshal(map[string]string{"type": "session_status", "text": strings.Repeat("<aλ", 10000)})
 		require.NoError(t, err)
 		for i := 1; i < 4; i++ {
-			writer.MustExec(seed, active.ID, active.StreamID, i, string(control), "", []byte(""))
+			writer.MustExec(seed, active.ID, active.StreamID, i, string(control))
 		}
-		writer.MustExec(seed, active.ID, active.StreamID, 4, `{"type":"message_chunk","text":"visible after control frames"}`, "message_chunk", []byte("visible after control frames"))
+		writer.MustExec(seed, active.ID, active.StreamID, 4, `{"type":"message_chunk","text":"visible after control frames"}`)
+		seedHistoryDisplay(t, writer, active, 4, "message_chunk", "visible after control frames")
 		scope := errands.TaskScope{WorkspaceID: f.origin.WorkspaceID, TaskID: f.origin.TaskID}
 		var cursor string
 		for range 3 {
@@ -165,15 +176,16 @@ func TestErrandMixedOutputAdvancesWithinPageLimit(t *testing.T) {
 		active, _, err := f.store.Reserve(ctx, f.origin, f.brief, f.profile)
 		require.NoError(t, err)
 		writer := f.pool.Writer()
-		seed := writer.Rebind("INSERT INTO errand_events(attempt_id,stream_id,sequence,frame,display_kind,display_text) VALUES(?,?,?,?,?,?)")
+		seed := writer.Rebind("INSERT INTO errand_events(attempt_id,stream_id,sequence,frame) VALUES(?,?,?,?)")
 		const escapedText = "<\x00λ\u2028"
 		visible, err := json.Marshal(map[string]string{"type": "message_chunk", "text": escapedText})
 		require.NoError(t, err)
 		hidden, err := json.Marshal(map[string]string{"type": "session_status", "text": strings.Repeat("<aλ", 10000)})
 		require.NoError(t, err)
 		for i := 1; i <= 6; i += 2 {
-			writer.MustExec(seed, active.ID, active.StreamID, i, string(visible), "message_chunk", []byte(escapedText))
-			writer.MustExec(seed, active.ID, active.StreamID, i+1, string(hidden), "", []byte(""))
+			writer.MustExec(seed, active.ID, active.StreamID, i, string(visible))
+			seedHistoryDisplay(t, writer, active, i, "message_chunk", escapedText)
+			writer.MustExec(seed, active.ID, active.StreamID, i+1, string(hidden))
 		}
 
 		scope := errands.TaskScope{WorkspaceID: f.origin.WorkspaceID, TaskID: f.origin.TaskID}
@@ -206,6 +218,16 @@ func TestErrandMixedOutputAdvancesWithinPageLimit(t *testing.T) {
 			cursor = page.Next
 		}
 	})
+}
+
+func seedHistoryDisplay(t *testing.T, writer *sqlx.DB, a errands.Attempt, seq int, kind, value string) {
+	t.Helper()
+	const chunkSize = 8192
+	query := writer.Rebind(`INSERT INTO errand_display_chunks(attempt_id,stream_id,sequence,byte_offset,kind,total_bytes,data)
+ VALUES(?,?,?,?,?,?,?)`)
+	for offset := 0; offset <= len(value); offset += chunkSize {
+		writer.MustExec(query, a.ID, a.StreamID, seq, offset, kind, len(value), []byte(value[offset:min(len(value), offset+chunkSize)]))
+	}
 }
 
 func explainHistory(t *testing.T, reader *sqlx.DB, active errands.Attempt, limit int) {

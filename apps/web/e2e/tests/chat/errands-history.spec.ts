@@ -52,9 +52,15 @@ function populateHistory(backend: BackendContext, selected: string, completed: n
     ).run(selected);
     db.prepare(
       `${range}
-      INSERT INTO errand_events (attempt_id,stream_id,sequence,frame,display_kind,display_text)
-      SELECT id,stream_id,n,?,'tool_update',? FROM seq CROSS JOIN errand_attempts WHERE errand_id=?`,
-    ).run(400, 400, frame, Buffer.from(rowText), selected);
+      INSERT INTO errand_events (attempt_id,stream_id,sequence,frame)
+      SELECT id,stream_id,n,? FROM seq CROSS JOIN errand_attempts WHERE errand_id=?`,
+    ).run(400, 400, frame, selected);
+    const display = Buffer.from(rowText);
+    db.prepare(
+      `INSERT INTO errand_display_chunks (attempt_id,stream_id,sequence,byte_offset,kind,total_bytes,data)
+      SELECT attempt_id,stream_id,sequence,0,'tool_update',?,? FROM errand_events
+      WHERE attempt_id=(SELECT id FROM errand_attempts WHERE errand_id=?)`,
+    ).run(display.length, display, selected);
     db.prepare(
       `UPDATE tasks SET errand_count=errand_count+? WHERE id=(SELECT task_id FROM errands WHERE id=?)`,
     ).run(completed, selected);

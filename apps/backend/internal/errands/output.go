@@ -53,9 +53,12 @@ func appendOwnedFrame(ctx context.Context, tx *sqlx.Tx, r record, a Attempt, seq
 	if err != nil {
 		return err
 	}
-	const insert = "INSERT INTO errand_events(attempt_id,stream_id,sequence,frame,display_kind,display_text) VALUES(?,?,?,?,?,?)"
-	_, err = tx.ExecContext(ctx, tx.Rebind(insert), a.ID, a.StreamID, seq, frame, kind, []byte(value))
+	const insert = "INSERT INTO errand_events(attempt_id,stream_id,sequence,frame) VALUES(?,?,?,?)"
+	_, err = tx.ExecContext(ctx, tx.Rebind(insert), a.ID, a.StreamID, seq, frame)
 	if err != nil {
+		return err
+	}
+	if err := writeTaskDisplay(ctx, tx, a.ID, a.StreamID, seq, kind, value); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errand_attempts SET cursor_seq=? WHERE id=?"), seq, a.ID)
