@@ -1,6 +1,13 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { IconArrowLeft, IconX } from "@tabler/icons-react";
 import { Button } from "@kandev/ui/button";
@@ -22,7 +29,7 @@ import type {
 } from "@/lib/api/domains/errands-api";
 
 export const errandButtonSize =
-  "h-7 min-h-7 [@media(max-width:767px)]:h-12 [@media(pointer:coarse)]:h-12";
+  "h-7 min-h-7 [@media(max-width:767px)]:h-12 [@media(max-width:767px)]:min-w-11 [@media(pointer:coarse)]:h-12 [@media(pointer:coarse)]:min-w-11";
 
 export function ErrandStatus({ entry }: { entry: ErrandSummary }) {
   const { t } = useTranslation();
@@ -45,13 +52,16 @@ export function ErrandStatus({ entry }: { entry: ErrandSummary }) {
     pending: () => t("task:errandReturn_pending"),
     queued: () => t("task:errandReturn_queued"),
     unavailable: () => t("task:errandReturn_unavailable"),
+    accepted: () => t("task:errandReturn_accepted"),
+    uncertain: () => t("task:errandReturn_uncertain"),
   };
+  const delivery = entry.wake_state ?? entry.return_state ?? "pending";
   return (
     <div className="flex flex-wrap gap-x-3 gap-y-1 break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">
       {profile && profile !== entry.model && <span>{profile}</span>}
       {entry.model && <span>{entry.model}</span>}
       <span>{states[entry.state]()}</span>
-      <span>{returns[entry.return_state ?? "pending"]()}</span>
+      <span>{returns[delivery]()}</span>
     </div>
   );
 }
@@ -60,18 +70,21 @@ export function ErrandCancelButton({
   taskId,
   id,
   refresh,
+  retryStop = false,
 }: {
   taskId: string;
   id: string;
   refresh: () => void;
+  retryStop?: boolean;
 }) {
   const { t } = useTranslation();
   const { cancel, state } = useCancelErrand(taskId, id, refresh);
+  const label = retryStop ? t("task:errandRetryStop") : t("task:errandCancel");
   return (
     <div className="flex flex-wrap items-center gap-2">
       {state === "error" && (
         <span role="alert" className="text-xs text-destructive">
-          {t("task:errandCancelFailed")}
+          {retryStop ? t("task:errandRetryStopFailed") : t("task:errandCancelFailed")}
         </span>
       )}
       <Button
@@ -81,7 +94,7 @@ export function ErrandCancelButton({
         onClick={() => void cancel()}
         data-testid="errand-cancel"
       >
-        {t(state === "pending" ? "task:errandCancelling" : "task:errandCancel")}
+        {state === "pending" ? t("task:errandCancelling") : label}
       </Button>
     </div>
   );
@@ -110,23 +123,40 @@ export function ErrandReportContent({ report }: { report: ErrandReport }) {
       </p>
       <ErrandTextList label={t("task:errandEvidence")} lines={report.evidence} />
       <ErrandTextList label={t("task:errandTouchedFiles")} lines={report.touched_paths} />
-      {report.decision_needed && <p>{report.decision_needed}</p>}
+      {report.decision_needed && (
+        <div>
+          <h4 className="font-medium">{t("task:errandDecisionNeeded")}</h4>
+          <p>{report.decision_needed}</p>
+        </div>
+      )}
+      {(report.outcome === "failed" || report.outcome === "blocked") && (
+        <p className="text-muted-foreground">{t("task:errandPartialEdits")}</p>
+      )}
     </div>
   );
 }
 
-function ErrandOutput({ taskId, id }: { taskId: string; id: string }) {
+function ErrandOutput({
+  output,
+  scrollRef,
+}: {
+  output: ReturnType<typeof useErrandOutput>;
+  scrollRef: RefObject<HTMLDivElement | null>;
+}) {
   const { t } = useTranslation();
-  const { page, after, error, loading, load } = useErrandOutput(taskId, id);
+  const { page, after, error, failedCursor, loading, load } = output;
   const section = useRef<HTMLElement>(null);
   const displayedCursor = useRef<string>(undefined);
   useLayoutEffect(() => {
     if (page && after !== displayedCursor.current) {
       displayedCursor.current = after;
-      section.current?.scrollIntoView({ block: "start" });
+      const scroll = scrollRef.current;
+      if (scroll && section.current) {
+        scroll.scrollTop +=
+          section.current.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+      }
     }
-  }, [page, after]);
-  if (error === "unavailable") return <p role="status">{t("task:errandUnavailable")}</p>;
+  }, [page, after, scrollRef]);
   const next = page?.next_cursor;
   const resetLabel = after ? t("task:errandFirstPage") : t("task:errandRefreshOutput");
   return (
@@ -148,11 +178,11 @@ function ErrandOutput({ taskId, id }: { taskId: string; id: string }) {
           className={errandButtonSize}
           variant="ghost"
           disabled={loading}
-          onClick={() => void load(error ? after : undefined)}
+          onClick={() => void load(error ? failedCursor : undefined)}
         >
           {error ? t("task:retry") : resetLabel}
         </Button>
-        {next && (
+        {next && !error && (
           <Button
             className={errandButtonSize}
             variant="outline"
@@ -167,20 +197,59 @@ function ErrandOutput({ taskId, id }: { taskId: string; id: string }) {
   );
 }
 
+function ErrandRecoveryReason({ reason }: { reason?: string }) {
+  const { t } = useTranslation();
+  const reasons = {
+    writer_unavailable: () => t("task:errandWriterUnavailable"),
+    writer_identity_unverified: () => t("task:errandWriterIdentityUnverified"),
+    writer_journal_unverified: () => t("task:errandWriterJournalUnverified"),
+  } as const;
+  const message =
+    reason && Object.hasOwn(reasons, reason)
+      ? reasons[reason as keyof typeof reasons]()
+      : t("task:errandWriterStopUnverified");
+  return <p role="status">{message}</p>;
+}
+
+function ErrandReturnReason({ detail }: { detail: ErrandData }) {
+  const { t } = useTranslation();
+  if (detail.wake_state === "uncertain") {
+    return <p>{t("task:errandReturnUncertainDetail")}</p>;
+  }
+  if (detail.return_state !== "unavailable") return null;
+  return (
+    <p>
+      {detail.wake_reason === "user_removed"
+        ? t("task:errandReturnRemoved")
+        : t("task:errandReturnOriginUnavailable")}
+    </p>
+  );
+}
+
 function ErrandDetailBody({
   detail,
   taskId,
   refresh,
+  output,
 }: {
   detail: ErrandData;
   taskId: string;
   refresh: () => void;
+  output: ReturnType<typeof useErrandOutput>;
 }) {
   const { t } = useTranslation();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const retryStop = detail.state === "stop_unconfirmed";
+  const canStop = retryStop || isCancellableErrand(detail.state);
+  const showFooter = canStop || detail.state === "stopping";
   return (
     <>
       <div
-        className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 py-3 text-sm [overflow-wrap:anywhere]"
+        ref={scrollRef}
+        className={cn(
+          "min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 py-3 text-sm [overflow-wrap:anywhere]",
+          !showFooter && "pb-[max(0.75rem,env(safe-area-inset-bottom))]",
+        )}
         data-testid="errand-detail-scroll"
       >
         <div className="space-y-2">
@@ -190,16 +259,95 @@ function ErrandDetailBody({
             lines={detail.brief.assigned_paths}
           />
         </div>
+        <ErrandReturnReason detail={detail} />
         {detail.report && <ErrandReportContent report={detail.report} />}
-        <ErrandOutput taskId={taskId} id={detail.errand_id} />
+        <ErrandOutput output={output} scrollRef={scrollRef} />
       </div>
-      {isCancellableErrand(detail.state) && (
+      {showFooter && (
         <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-          <p className="text-xs text-muted-foreground">{t("task:errandPartialEdits")}</p>
-          <ErrandCancelButton taskId={taskId} id={detail.errand_id} refresh={refresh} />
+          <div className="min-w-0 flex-1 space-y-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            {retryStop && <ErrandRecoveryReason reason={detail.recovery_reason} />}
+            <p>{t("task:errandPartialEdits")}</p>
+          </div>
+          {canStop && (
+            <ErrandCancelButton
+              taskId={taskId}
+              id={detail.errand_id}
+              refresh={refresh}
+              retryStop={retryStop}
+            />
+          )}
         </footer>
       )}
     </>
+  );
+}
+
+function ErrandDetailMessage({
+  kind,
+  retry,
+}: {
+  kind: ReturnType<typeof useErrandDetail>["kind"];
+  retry: () => void;
+}) {
+  const { t } = useTranslation();
+  if (kind === "error") {
+    return (
+      <div className="space-y-2 p-3 text-sm">
+        <p role="alert">{t("task:errandDetailFailed")}</p>
+        <Button className={errandButtonSize} variant="outline" onClick={retry}>
+          {t("task:retry")}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <p role="status" className="p-3 text-sm">
+      {kind === "reconnecting" && t("chat:continuationPhase_reconnecting")}
+      {kind === "loading" && t("task:loading")}
+      {kind === "unavailable" && t("task:errandUnavailable")}
+    </p>
+  );
+}
+
+function ErrandPhoneDetail({
+  heading,
+  body,
+  close,
+}: {
+  heading: ReactNode;
+  body: ReactNode;
+  close: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <DialogContent
+        data-testid="errand-phone-detail"
+        showCloseButton={false}
+        enterConfirms={false}
+        onCloseAutoFocus={(event) => event.preventDefault()}
+        aria-describedby={undefined}
+        className="inset-0 flex h-dvh max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-none p-0 sm:max-w-none"
+      >
+        <header className="shrink-0 border-b pt-[env(safe-area-inset-top)]">
+          <div className="flex items-center gap-3 px-2">
+            <Button className={errandButtonSize} variant="ghost" onClick={close}>
+              <IconArrowLeft aria-hidden />
+              {t("common:back")}
+            </Button>
+            <DialogTitle className="text-sm">{t("task:errandDetail")}</DialogTitle>
+          </div>
+          {heading}
+        </header>
+        {body}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -217,11 +365,22 @@ export function ErrandDetailSurface({
   const { t } = useTranslation();
   const { isMobile } = useResponsiveBreakpoint();
   const [revision, setRevision] = useState(0);
-  const state = useErrandDetail(taskId, id, revision);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!isMobile) closeButton.current?.focus({ preventScroll: true });
+  }, [isMobile]);
+  const connected = useAppStore((state) => state.connection.status === "connected");
+  const state = useErrandDetail(taskId, id, revision, connected);
+  const output = useErrandOutput(taskId, id, state.kind === "ready", state.kind === "unavailable");
+  const denied = state.kind === "unavailable" || output.error === "unavailable";
+  useEffect(() => {
+    if (denied) refresh();
+  }, [denied, refresh]);
   const body =
-    state.kind === "ready" ? (
+    state.kind === "ready" && !denied ? (
       <ErrandDetailBody
         detail={state.detail}
+        output={output}
         taskId={taskId}
         refresh={() => {
           refresh();
@@ -229,49 +388,27 @@ export function ErrandDetailSurface({
         }}
       />
     ) : (
-      <p role="status" className="p-3 text-sm">
-        {t(state.kind === "loading" ? "task:loading" : "task:errandUnavailable")}
-      </p>
+      <ErrandDetailMessage
+        kind={denied ? "unavailable" : state.kind}
+        retry={() => setRevision((value) => value + 1)}
+      />
     );
-  const heading = state.kind === "ready" && (
+  const heading = state.kind === "ready" && !denied && (
     <div className="space-y-1 px-3 pb-2 [overflow-wrap:anywhere]">
       <h3 className="line-clamp-2 text-sm font-semibold">{state.detail.brief.name}</h3>
       <ErrandStatus entry={state.detail} />
     </div>
   );
-  if (isMobile) {
-    return (
-      <Dialog
-        open
-        onOpenChange={(open) => {
-          if (!open) close();
-        }}
-      >
-        <DialogContent
-          data-testid="errand-phone-detail"
-          showCloseButton={false}
-          enterConfirms={false}
-          aria-describedby={undefined}
-          className="inset-0 flex h-dvh max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-none p-0 sm:max-w-none"
-        >
-          <header className="shrink-0 border-b pt-[env(safe-area-inset-top)]">
-            <div className="flex items-center gap-3 px-2">
-              <Button className={errandButtonSize} variant="ghost" onClick={close}>
-                <IconArrowLeft aria-hidden />
-                {t("common:back")}
-              </Button>
-              <DialogTitle className="text-sm">{t("task:errandDetail")}</DialogTitle>
-            </div>
-            {heading}
-          </header>
-          {body}
-        </DialogContent>
-      </Dialog>
-    );
-  }
+  if (isMobile) return <ErrandPhoneDetail heading={heading} body={body} close={close} />;
   return (
     <aside
       aria-label={t("task:errandDetail")}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }}
       data-testid="errand-desktop-detail"
       className="flex min-h-0 w-[min(42%,24rem)] min-w-0 shrink-0 flex-col border-s bg-background"
     >
@@ -279,6 +416,7 @@ export function ErrandDetailSurface({
         <div className="flex items-center justify-between gap-2 px-3 py-1">
           <h2 className="text-sm font-semibold">{t("task:errandDetail")}</h2>
           <Button
+            ref={closeButton}
             className={cn(errandButtonSize, "w-7 [@media(pointer:coarse)]:w-12")}
             variant="ghost"
             size="icon-sm"
