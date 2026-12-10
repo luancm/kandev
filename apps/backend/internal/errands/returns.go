@@ -33,7 +33,7 @@ func (s *Store) StartReturns(parent context.Context, q *messagequeue.Service, no
 			var next string
 			var err error
 			if recovering {
-				next, err = s.resumeQueuedReturns(ctx, notify, after)
+				next, err = s.resumeQueuedReturns(ctx, notify, after, log)
 				if err == nil && next == "" {
 					recovering = false
 					after = ""
@@ -81,7 +81,7 @@ func (s *Store) returnBatch(ctx context.Context, q *messagequeue.Service, notify
 		identity := messagequeue.QueueSessionIdentity{TaskID: r.Task, SessionID: r.Session, SessionIncarnationID: r.Incarnation}
 		admitted, err := q.AdmitErrandReturn(ctx, identity, r.ID)
 		if err == nil {
-			err = s.barrier.Await(ctx)
+			err = s.awaitReturnDurability(ctx, log)
 		}
 		if err == nil {
 			if s.publish != nil && admitted.Conversation != nil {
@@ -103,6 +103,22 @@ func (s *Store) returnBatch(ctx context.Context, q *messagequeue.Service, notify
 	return "", nil
 }
 
+// Keep the admitted receipt until its commit is durable enough to publish and wake the origin.
+func (s *Store) awaitReturnDurability(ctx context.Context, log *logger.Logger) error {
+	for delay := time.Second; ; delay = min(15*time.Second, delay*2) {
+		err := s.barrier.Await(ctx)
+		if err == nil || ctx.Err() != nil {
+			return err
+		}
+		log.Warn("await errand return durability", zap.Error(err))
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+}
+
 func (s *Store) retireUnavailable(ctx context.Context, id string) error {
 	conn := s.pool.Writer()
 	_, err := conn.ExecContext(ctx, conn.Rebind(`UPDATE errand_returns SET state='unavailable' WHERE errand_id=? AND state='pending' AND NOT EXISTS(
@@ -115,7 +131,7 @@ func (s *Store) retireUnavailable(ctx context.Context, id string) error {
 
 // Resume only FIFO entries that still exist. Readiness rechecks incarnation,
 // barriers and durable dispatch markers under the orchestrator's admission gate.
-func (s *Store) resumeQueuedReturns(ctx context.Context, notify func(context.Context, messagequeue.QueueSessionIdentity), after string) (string, error) {
+func (s *Store) resumeQueuedReturns(ctx context.Context, notify func(context.Context, messagequeue.QueueSessionIdentity), after string, log *logger.Logger) (string, error) {
 	var batch []pendingReturn
 	conn := s.pool.Reader()
 	err := conn.SelectContext(ctx, &batch, conn.Rebind(`SELECT q.id, e.task_id AS task, e.session_id AS session, e.incarnation_id AS incarnation
@@ -125,6 +141,11 @@ func (s *Store) resumeQueuedReturns(ctx context.Context, notify func(context.Con
 	WHERE o.state='queued' AND q.id>? ORDER BY q.id LIMIT ?`), after, returnBatch)
 	if err != nil {
 		return "", err
+	}
+	if len(batch) > 0 {
+		if err := s.awaitReturnDurability(ctx, log); err != nil {
+			return "", err
+		}
 	}
 	for _, row := range batch {
 		if err := ctx.Err(); err != nil {

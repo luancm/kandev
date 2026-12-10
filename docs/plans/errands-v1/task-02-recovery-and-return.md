@@ -215,3 +215,29 @@ flock /tmp/kandev-errands-mvp-verify.lock systemd-run --user --scope --quiet -p 
 On `94d7649021`, the targeted retry and storage identity cases passed (16.569 s and 0.175 s). The full journal race suite passed in 17.469 s. The six-package race gate passed, including Errands on both stores in 77.442 s. The orchestrator, queue and MCP race cases passed in 1.894 s, 1.741 s and 17.812 s. The protected Linux writer stopped at 6 bytes on its original slice (events inode 808239, 6.81 s).
 
 The final qualified Codex and Chromium runs passed for the idle origin (105.59 s, receipt `a89721dd-d527-4c5b-877f-2b8616a269c2`) and busy origin with a lost acceptance link (109.67 s, receipt `85e20eb7-1dcc-4497-b59d-defdd04c4ee9`). Exact attempt, execution, stream and submission IDs are in `../evidence/wo02/review-final-live.log`. Both runs used SQLite. Real SQLite and PostgreSQL covered the transaction and failure matrix. Store conformance and required stores passed in 220.849 s and 19.982 s. SQL guard exited 0, changed-package lint reported zero issues, and the private PostgreSQL server was stopped. From the repository root, `python3 scripts/lint-spec-files.py --all`, `python3 scripts/list-docs.py validate`, `git diff --check` and `git diff --cached --check` passed. The approved stopped-journal read contract is recorded in the owning system design.
+
+### Second review gate
+
+Hold integration on `feature/recover-errands-and-h66`. Fresh Standards and Spec reviews covered the cumulative diff from `40fb65455e39` to `eb70ce8afe`. Both identified a failed SQLite FULL durability check that could strand an already-admitted report. The bounded fix retains the committed mutation and origin while retrying the check, then publishes and checks readiness. Startup also waits for durability before notifying a recovered FIFO entry.
+
+| Axis | Disposition |
+| --- | --- |
+| Standards and Spec | Reproduced the missed idle wake on SQLite in 4.46 s. The regression and adjacent recovery/FIFO cases passed under the race detector in 2.823 s. |
+| Standards | PostgreSQL return admission and ordinary parent transcript insertion can acquire incompatible locks in opposite order. This finding comes from code inspection. A coordinated two-connection reproduction remains open. The Errands package also lacks the required goroutine leak gate. |
+| Spec | Restart with a saved candidate or stop receipt can release the runtime without retiring its live executor inventory row. Unresolved attempts also expose a state without a specific recovery reason. |
+| Stop receipt durability | Verified that both receipt paths call the worker transaction helper, which waits for the SQLite barrier before releasing the journal. |
+
+From `apps/backend`, the stopped-journal owner race case passed in 1.285 s. The live Chromium/Codex and two-store results above are from the preceding implementation gate. The new fault injection specifically targets SQLite.
+
+```sh
+verify=../../../evidence/wo02/review-run
+"$verify" go test -trimpath -race -count=1 ./internal/agentctl/server/process -run '^TestErrandRecoveryStoppedJournalOwner$'
+"$verify" go test -trimpath ./internal/errands -run '^TestErrandReturnRetriesDurabilityBeforeNotification$/SQLite' -count=1
+"$verify" go test -trimpath -race ./internal/errands -run '^TestErrandReturn(RetriesDurabilityBeforeNotification|RecoveryAfterAdmissionBeforePublication|ImmutableFIFO)$/SQLite' -count=1
+# From the repository root
+flock /tmp/kandev-errands-mvp-verify.lock env GOMAXPROCS=2 GOMEMLIMIT=2GiB GOFLAGS='-trimpath -p=1' bash scripts/lint-go-changed apps/backend/internal/errands/returns.go apps/backend/internal/errands/return_recovery_test.go
+python3 scripts/lint-spec-files.py --all
+python3 scripts/list-docs.py validate
+git diff --check 40fb65455e39...HEAD
+git diff --check
+```
