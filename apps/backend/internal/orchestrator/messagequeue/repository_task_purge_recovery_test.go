@@ -3,6 +3,8 @@ package messagequeue
 import (
 	"context"
 	"testing"
+
+	"github.com/kandev/kandev/internal/errands/metrics"
 )
 
 func TestSQLiteTaskPurgeRemovesOrdinaryDispatchClaim(t *testing.T) {
@@ -18,7 +20,7 @@ func TestSQLiteTaskPurgeRemovesOrdinaryDispatchClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	removed, err := PurgeTaskInTransaction(ctx, tx, repo.db, source.TaskID, []string{source.SessionID})
+	removed, err := PurgeTaskInTransaction(ctx, tx, repo.db, source.TaskID, []string{source.SessionID}, &metrics.WakeChanges{})
 	if err != nil {
 		_ = tx.Rollback()
 		t.Fatal(err)
@@ -54,7 +56,7 @@ func TestSQLiteTaskPurgePreservesAttachmentCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := PurgeTaskInTransaction(ctx, tx, repo.db, cleanup.TaskID, []string{cleanup.SessionID}); err != nil {
+	if _, err := PurgeTaskInTransaction(ctx, tx, repo.db, cleanup.TaskID, []string{cleanup.SessionID}, &metrics.WakeChanges{}); err != nil {
 		_ = tx.Rollback()
 		t.Fatal(err)
 	}
@@ -105,7 +107,7 @@ func TestSQLiteTaskPurgePreservesOtherTaskRecoveryInSharedSession(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := PurgeTaskInTransaction(ctx, tx, repo.db, taskA, []string{sessionID}); err != nil {
+	if _, err := PurgeTaskInTransaction(ctx, tx, repo.db, taskA, []string{sessionID}, &metrics.WakeChanges{}); err != nil {
 		_ = tx.Rollback()
 		t.Fatal(err)
 	}
@@ -137,7 +139,7 @@ func TestSQLiteTaskPurgeCreatesAbsentRecoveryTables(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := PurgeTaskInTransaction(
-		ctx, tx, repo.db, "task-without-recovery-tables", []string{"session-without-recovery-tables"},
+		ctx, tx, repo.db, "task-without-recovery-tables", []string{"session-without-recovery-tables"}, &metrics.WakeChanges{},
 	); err != nil {
 		_ = tx.Rollback()
 		t.Fatal(err)

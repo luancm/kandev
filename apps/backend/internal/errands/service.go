@@ -137,10 +137,11 @@ func (s *Store) failWork(ctx context.Context, a Attempt, reason string) error {
 		if r.Receipt != "" {
 			return nil
 		}
-		state := "stop_unconfirmed"
+		state := stateStopUnconfirmed
 		if reason == "" {
 			state = "stopping"
 		}
+		r.stopChanges.transition(r.State, state)
 		if r.Intent != "" {
 			_, err := tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state=?,recovery_reason=? WHERE id=?"), state, reason, a.ErrandID)
 			return err

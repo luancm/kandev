@@ -36,12 +36,14 @@ func (s *Store) FenceTaskCleanup(ctx context.Context, task string) error {
 
 func (s *Store) stopTaskErrands(ctx context.Context, task string) (bool, error) {
 	var blocked bool
+	var changes stopChanges
 	err := s.transaction(ctx, task, func(tx *sqlx.Tx) error {
 		var records []record
 		if err := tx.SelectContext(ctx, &records, tx.Rebind(ownedRecord+" WHERE a.owner_id=? AND ("+unreleasedAttempt+") ORDER BY a.id"), task); err != nil {
 			return err
 		}
 		for _, r := range records {
+			r.stopChanges = &changes
 			if err := cancelAttempt(ctx, tx, &r); err != nil {
 				return err
 			}
@@ -52,6 +54,7 @@ func (s *Store) stopTaskErrands(ctx context.Context, task string) (bool, error) 
 	if err != nil {
 		return false, err
 	}
+	changes.publish()
 	if err = s.barrier.Await(ctx); err != nil {
 		return false, err
 	}

@@ -122,6 +122,10 @@ func TestErrandAttachmentFence(t *testing.T) {
 // @covers AC-TASKS-ERRANDS-007.1
 func TestErrandOutputIsolation(t *testing.T) {
 	withDatabases(t, func(t *testing.T, f *fixture) {
+		defer checkOutcome(t, "errand_stop_total", "proof", 1)()
+		defer checkOutcome(t, "errand_stop_total", "unconfirmed", 1)()
+		defer checkOutcome(t, "errand_projection_gaps_total", "", 1)()
+		defer checkOutcome(t, "errand_return_total", "pending", 1)()
 		ctx := t.Context()
 		a, _, err := f.store.Reserve(ctx, f.origin, f.brief, f.profile)
 		require.NoError(t, err)
@@ -154,6 +158,7 @@ func TestErrandOutputIsolation(t *testing.T) {
 		bad := stop
 		bad.Boundary.Manager = "different"
 		require.ErrorIs(t, f.store.ConfirmStop(ctx, bad), errands.ErrUnconfirmed)
+		require.ErrorIs(t, f.store.ConfirmStop(ctx, bad), errands.ErrUnconfirmed)
 		require.NoError(t, f.store.ConfirmStop(ctx, stop))
 		fresh, err := errands.NewStore(f.reopen())
 		require.NoError(t, err)
@@ -175,6 +180,7 @@ func TestErrandOutputIsolation(t *testing.T) {
 
 func TestErrandReturnOnceToOrigin(t *testing.T) {
 	withDatabases(t, func(t *testing.T, f *fixture) {
+		defer checkOutcome(t, "errand_return_total", "queued", 1)()
 		ctx := t.Context()
 		a, _, err := f.store.Reserve(ctx, f.origin, f.brief, f.profile)
 		require.NoError(t, err)

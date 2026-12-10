@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 
+	"github.com/kandev/kandev/internal/errands/metrics"
 	"github.com/kandev/kandev/internal/task/models"
 	"github.com/kandev/kandev/internal/task/repository/repoerrors"
 )
@@ -331,7 +332,8 @@ func (r *Repository) deleteWorkspaceCascade(
 			return nil, nil, fmt.Errorf("guard cascade task row %s: %w", taskID, err)
 		}
 	}
-	if err := r.purgeWorkspaceTaskQueuesInTx(ctx, tx, tasks); err != nil {
+	var changes metrics.WakeChanges
+	if err := r.purgeWorkspaceTaskQueuesInTx(ctx, tx, tasks, &changes); err != nil {
 		return nil, nil, err
 	}
 	if cleanup != nil {
@@ -376,13 +378,14 @@ func (r *Repository) deleteWorkspaceCascade(
 	if err := tx.Commit(); err != nil {
 		return nil, nil, err
 	}
+	changes.Publish()
 	for _, task := range tasks {
 		r.notifyTaskQueuePurged(ctx, task.ID)
 	}
 	return tasks, workflows, nil
 }
 
-func (r *Repository) purgeWorkspaceTaskQueuesInTx(ctx context.Context, tx *sqlx.Tx, tasks []*models.Task) error {
+func (r *Repository) purgeWorkspaceTaskQueuesInTx(ctx context.Context, tx *sqlx.Tx, tasks []*models.Task, changes *metrics.WakeChanges) error {
 	for _, task := range tasks {
 		// The tasks still exist at this point (deletion happens later in the
 		// cascade), so the authoritative session set is discoverable now.
@@ -396,7 +399,7 @@ func (r *Repository) purgeWorkspaceTaskQueuesInTx(ctx context.Context, tx *sqlx.
 		if err := r.retireAgentDeliveryTaskSessionsTx(ctx, tx, task.ID); err != nil {
 			return fmt.Errorf("retire delivery sessions for cascade task %s: %w", task.ID, err)
 		}
-		if err := r.purgeTaskQueueInTx(ctx, tx, task.ID, sessions, true); err != nil {
+		if err := r.purgeTaskQueueInTx(ctx, tx, task.ID, sessions, true, changes); err != nil {
 			return fmt.Errorf("purge task queue for workspace cascade task %s: %w", task.ID, err)
 		}
 		if err := r.purgeQueueSessionPoliciesInTx(ctx, tx, sessions); err != nil {

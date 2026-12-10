@@ -99,6 +99,7 @@ func TestErrandReturnRetiresUnavailableOrigin(t *testing.T) {
 
 func TestErrandReturnReplacementFIFO(t *testing.T) {
 	withDatabases(t, func(t *testing.T, f *fixture) {
+		defer checkOutcome(t, "errand_return_total", "unavailable", 2)()
 		ctx := t.Context()
 		db := f.pool.Writer()
 		repo, err := messagequeue.NewSQLiteRepository(db, f.pool.Reader())

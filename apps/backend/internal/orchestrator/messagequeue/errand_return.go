@@ -9,10 +9,13 @@ import (
 
 	"github.com/jmoiron/sqlx"
 
+	"github.com/kandev/kandev/internal/errands/metrics"
 	"github.com/kandev/kandev/internal/task/models"
 	"github.com/kandev/kandev/internal/task/repository/conversationtx"
 	"github.com/kandev/kandev/internal/task/repository/turnsql"
 )
+
+const managedInputOriginErrand = "errand"
 
 type ErrandAdmissionReceipt struct {
 	ManagedInputReceipt
@@ -80,11 +83,14 @@ func (r *sqliteRepository) admitErrandReturn(ctx context.Context, identity Queue
 	if err = tx.Commit(); err != nil {
 		return ErrandAdmissionReceipt{}, err
 	}
+	if out.State == "pending" {
+		metrics.Queued()
+	}
 	return receipt, nil
 }
 
 func (r *sqliteRepository) enqueueErrandReport(ctx context.Context, tx *sqlx.Tx, identity QueueSessionIdentity, out errandReturn, maxQueue int) (ErrandAdmissionReceipt, error) {
-	request := ManagedInputRequest{ID: out.InputID, OccurrenceKey: out.Occurrence, PayloadDigest: out.Digest, Payload: out.Payload, Origin: "errand"}
+	request := ManagedInputRequest{ID: out.InputID, OccurrenceKey: out.Occurrence, PayloadDigest: out.Digest, Payload: out.Payload, Origin: managedInputOriginErrand}
 	msg := managedInputQueueMessage(identity, request)
 	msg.Metadata[MetadataDurableTranscriptMessageID] = out.MessageID
 	msg.Metadata["errand_id"] = out.ID
@@ -138,14 +144,14 @@ func (out errandReturn) verifyReplay(ctx context.Context, tx *sqlx.Tx, identity 
 	return nil
 }
 
-func retireRemovedErrand(ctx context.Context, tx *sqlx.Tx, msg QueuedMessage) error {
-	if msg.QueuedBy != QueuedByServer || msg.Metadata[metadataManagedInputOrigin] != "errand" {
+func retireRemovedErrand(ctx context.Context, tx *sqlx.Tx, msg QueuedMessage, changes *metrics.WakeChanges) error {
+	if msg.QueuedBy != QueuedByServer || msg.Metadata[metadataManagedInputOrigin] != managedInputOriginErrand {
 		return nil
 	}
-	return retireErrandReceipt(ctx, tx, msg, "user_removed")
+	return retireErrandReceipt(ctx, tx, msg, "user_removed", changes)
 }
 
-func retireErrandReceipt(ctx context.Context, tx *sqlx.Tx, msg QueuedMessage, reason string) error {
+func retireErrandReceipt(ctx context.Context, tx *sqlx.Tx, msg QueuedMessage, reason string, changes *metrics.WakeChanges) error {
 	state := ManagedInputStateCancelled
 	if msg.IsDeliveryAttempted() {
 		state, reason = ManagedInputStateUncertain, "dispatch_attempted_without_receipt"
@@ -155,5 +161,25 @@ func retireErrandReceipt(ctx context.Context, tx *sqlx.Tx, msg QueuedMessage, re
 	if err != nil {
 		return err
 	}
-	return requireOneManagedInputRow(res)
+	if err := requireOneManagedInputRow(res); err != nil {
+		return err
+	}
+	countRetiredWake(changes, state)
+	return nil
+}
+
+func countRetiredWake(changes *metrics.WakeChanges, state ManagedInputState) {
+	if state == ManagedInputStateUncertain {
+		changes.Uncertain++
+	} else {
+		changes.Unavailable++
+	}
+}
+
+func commitWakeChanges(tx *sqlx.Tx, changes *metrics.WakeChanges) error {
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	changes.Publish()
+	return nil
 }

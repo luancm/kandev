@@ -14,6 +14,9 @@ import (
 func TestErrandStartReturnsOriginalAdmission(t *testing.T) {
 	withDatabases(t, func(t *testing.T, f *fixture) {
 		ctx := t.Context()
+		defer checkOutcome(t, "errand_start_total", "start", 1)()
+		defer checkOutcome(t, "errand_start_total", "replay", 1)()
+		defer checkOutcome(t, "errand_start_total", "conflict", 1)()
 		a, _, err := f.store.Reserve(ctx, f.origin, f.brief, f.profile)
 		require.NoError(t, err)
 		got, err := f.store.Admit(ctx, f.origin, f.brief, nil)
