@@ -24,6 +24,7 @@ type StopReceipt struct {
 }
 
 type Detail struct {
+	RecoveryReason string `json:"recovery_reason,omitempty"`
 	WakeDisposition
 	ID          string              `json:"errand_id"`
 	State       string              `json:"state"`
@@ -39,6 +40,7 @@ type Detail struct {
 }
 
 type record struct {
+	RecoveryReason string `db:"recovery_reason"`
 	Attempt
 	Workspace   string
 	Task        string
@@ -61,11 +63,11 @@ type record struct {
 
 const ownedRecord = `SELECT a.id,a.errand_id,a.token,a.phase,a.environment_id,a.generation,a.execution_id,a.submission_id,a.stream_id,
  e.workspace_id AS workspace,e.task_id AS task,e.session_id AS session,e.incarnation_id AS incarnation,
- e.state,e.intent,e.report,e.brief,COALESCE(NULLIF(e.logical_profile_id,''),e.profile_id) AS logical,e.profile_id AS profile,e.model,COALESCE(o.state,'') AS returnstate,COALESCE(o.receipt_id,'') AS receiptid,a.stop_receipt AS receipt,a.boundary,a.selection,a.workspace_path AS path
+ e.state,e.recovery_reason,e.intent,e.report,e.brief,COALESCE(NULLIF(e.logical_profile_id,''),e.profile_id) AS logical,e.profile_id AS profile,e.model,COALESCE(o.state,'') AS returnstate,COALESCE(o.receipt_id,'') AS receiptid,a.stop_receipt AS receipt,a.boundary,a.selection,a.workspace_path AS path
  FROM errand_attempts a JOIN errands e ON e.id=a.errand_id LEFT JOIN errand_returns o ON o.errand_id=e.id `
 
 func (r record) detail(ctx context.Context, tx *sqlx.Tx) (Detail, error) {
-	d := Detail{ID: r.ErrandID, State: r.State, Phase: r.Phase, Logical: r.Logical, Profile: r.Profile, Model: r.Model, ReturnState: r.ReturnState, ReceiptID: r.ReceiptID}
+	d := Detail{RecoveryReason: r.RecoveryReason, ID: r.ErrandID, State: r.State, Phase: r.Phase, Logical: r.Logical, Profile: r.Profile, Model: r.Model, ReturnState: r.ReturnState, ReceiptID: r.ReceiptID}
 	if r.ReturnState == returnUnavailable {
 		d.WakeDisposition = unavailableOrigin()
 	}
@@ -227,6 +229,6 @@ func recordReportCandidate(ctx context.Context, tx *sqlx.Tx, r record, report ty
 	if r.Phase != phaseStarting || r.Intent != "" || (r.State != "running" && r.State != "stop_unconfirmed") {
 		return ErrConflict
 	}
-	_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state='stopping',intent=?,report=? WHERE id=?"), report.Outcome, string(data), r.ErrandID)
+	_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state='stopping',recovery_reason='',intent=?,report=? WHERE id=?"), report.Outcome, string(data), r.ErrandID)
 	return err
 }

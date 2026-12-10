@@ -26,7 +26,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_errand_environment_generation ON task_envi
 CREATE TABLE IF NOT EXISTS errands (
  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, task_id TEXT NOT NULL, session_id TEXT NOT NULL,
  incarnation_id TEXT NOT NULL, origin_turn_id TEXT NOT NULL, request_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
- brief TEXT NOT NULL, profile_id TEXT NOT NULL, model TEXT NOT NULL, state TEXT NOT NULL,
+ brief TEXT NOT NULL, profile_id TEXT NOT NULL, model TEXT NOT NULL, state TEXT NOT NULL, recovery_reason TEXT NOT NULL DEFAULT '',
  intent TEXT NOT NULL DEFAULT '', report TEXT NOT NULL DEFAULT '', created_at TIMESTAMP NOT NULL,
  UNIQUE(session_id,incarnation_id,request_id)
 );
@@ -68,6 +68,18 @@ func NewStore(pool *db.Pool) (*Store, error) {
 	}
 	if !exists {
 		if _, err = tx.Exec("ALTER TABLE errands ADD COLUMN logical_profile_id TEXT NOT NULL DEFAULT ''"); err != nil {
+			return nil, err
+		}
+	}
+	exists, err = db.ColumnExists(tx, "errands", "recovery_reason")
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		if _, err = tx.Exec("ALTER TABLE errands ADD COLUMN recovery_reason TEXT NOT NULL DEFAULT ''"); err != nil {
+			return nil, err
+		}
+		if _, err = tx.Exec("UPDATE errands SET recovery_reason='writer_stop_unverified' WHERE state='stop_unconfirmed'"); err != nil {
 			return nil, err
 		}
 	}

@@ -13,7 +13,7 @@ import (
 type WriterControl interface {
 	ReadStoppedJournal(context.Context, Attempt, Boundary, uint64) (journal.ReplayPage, error)
 	StopWriter(context.Context, string, string, types.WriterBoundary) (types.WriterStatus, error)
-	ReleaseWriter(context.Context, string, string, types.WriterBoundary) error
+	ReleaseWriter(context.Context, Attempt, types.WriterBoundary) error
 }
 
 // StopWriter uses the durable attempt to select the runtime target. Release of
@@ -56,7 +56,7 @@ func (s *Store) StopWriter(ctx context.Context, a Attempt, c WriterControl) erro
 	if receipt.confirmedEmpty() {
 		receipt.FinalCursor, stopErr = s.projectStoppedJournal(ctx, c, a, expected)
 		if stopErr != nil {
-			return errors.Join(stopErr, s.failWork(ctx, a, false))
+			return errors.Join(stopErr, s.failWork(ctx, a, "writer_journal_unverified"))
 		}
 	}
 	if err := s.ConfirmStop(ctx, receipt); err != nil {
@@ -77,7 +77,7 @@ func (receipt *StopReceipt) acceptStatus(status types.WriterStatus, expected Bou
 }
 
 func (s *Store) releaseStopped(ctx context.Context, a Attempt, c WriterControl, boundary Boundary) error {
-	if err := c.ReleaseWriter(ctx, a.ExecutionID, a.Token, boundary); err != nil {
+	if err := c.ReleaseWriter(ctx, a, boundary); err != nil {
 		return err
 	}
 	return s.worker(ctx, a.ErrandID, a.ID, a.ExecutionID, a.Token, func(tx *sqlx.Tx, r record) error {

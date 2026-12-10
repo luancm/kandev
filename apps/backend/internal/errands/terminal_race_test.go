@@ -21,7 +21,7 @@ func (c *lostRelease) StopWriter(ctx context.Context, id, token string, expected
 	return c.writerControl.StopWriter(ctx, id, token, expected)
 }
 
-func (c *lostRelease) ReleaseWriter(context.Context, string, string, types.WriterBoundary) error {
+func (c *lostRelease) ReleaseWriter(context.Context, errands.Attempt, types.WriterBoundary) error {
 	c.releases++
 	if c.releases == 1 {
 		return errors.New("release reply lost")

@@ -486,6 +486,19 @@ func (r *sqliteRepository) beginManagedInputTx(
 	operation string,
 	requireActiveTask bool,
 ) (*sqlx.Tx, func(), error) {
+	lockTask := func(ctx context.Context, tx *sqlx.Tx, taskID string) error {
+		if err := r.lockManagedInputTaskTx(ctx, tx, taskID); err != nil {
+			return err
+		}
+		if requireActiveTask {
+			return r.guardActiveTaskTx(ctx, tx, taskID)
+		}
+		return nil
+	}
+	return r.beginManagedInputWithLocks(ctx, identity, operation, lockTask)
+}
+
+func (r *sqliteRepository) beginManagedInputWithLocks(ctx context.Context, identity QueueSessionIdentity, operation string, lockTask func(context.Context, *sqlx.Tx, string) error) (*sqlx.Tx, func(), error) {
 	if identity.TaskID == "" || identity.SessionID == "" || identity.SessionIncarnationID == "" {
 		return nil, nil, ErrSessionIdentityMismatch
 	}
@@ -495,17 +508,10 @@ func (r *sqliteRepository) beginManagedInputTx(
 		unlock()
 		return nil, nil, fmt.Errorf("begin %s: %w", operation, err)
 	}
-	if err := r.lockManagedInputTaskTx(ctx, tx, identity.TaskID); err != nil {
+	if err := lockTask(ctx, tx, identity.TaskID); err != nil {
 		_ = tx.Rollback()
 		unlock()
 		return nil, nil, err
-	}
-	if requireActiveTask {
-		if err := r.guardActiveTaskTx(ctx, tx, identity.TaskID); err != nil {
-			_ = tx.Rollback()
-			unlock()
-			return nil, nil, err
-		}
 	}
 	if err := r.lockSessionTx(ctx, tx, identity.SessionID); err != nil {
 		_ = tx.Rollback()

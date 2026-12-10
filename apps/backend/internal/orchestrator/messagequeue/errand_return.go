@@ -11,6 +11,7 @@ import (
 
 	"github.com/kandev/kandev/internal/task/models"
 	"github.com/kandev/kandev/internal/task/repository/conversationtx"
+	"github.com/kandev/kandev/internal/task/repository/turnsql"
 )
 
 type ErrandAdmissionReceipt struct {
@@ -47,7 +48,15 @@ type errandReturn struct {
 }
 
 func (r *sqliteRepository) admitErrandReturn(ctx context.Context, identity QueueSessionIdentity, id string, maxQueue int) (ErrandAdmissionReceipt, error) {
-	tx, unlock, err := r.beginManagedInputTx(ctx, identity, "errand return", true)
+	// The active-task guard locks the task without excluding foreign-key references.
+	// Ordinary transcript writers take the turn lock before the conversation revision.
+	lock := func(ctx context.Context, tx *sqlx.Tx, taskID string) error {
+		if err := r.guardActiveTaskTx(ctx, tx, taskID); err != nil {
+			return err
+		}
+		return turnsql.LockSessionTurnWrites(ctx, tx, tx.DriverName(), identity.SessionID)
+	}
+	tx, unlock, err := r.beginManagedInputWithLocks(ctx, identity, "errand return", lock)
 	if err != nil {
 		return ErrandAdmissionReceipt{}, err
 	}

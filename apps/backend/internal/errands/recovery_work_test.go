@@ -53,6 +53,10 @@ func TestErrandRecoveryOriginalAttempt(t *testing.T) {
 		t.Cleanup(func() { require.NoError(t, stop()) })
 		require.Eventually(t, func() bool { return logs.Len() > 0 }, 3*time.Second, 10*time.Millisecond)
 		db.MustExec(db.Rebind("UPDATE errand_attempts SET selection=?"), selection)
+		require.Eventually(t, func() bool {
+			d, err := reopened.Get(ctx, f.origin, a.ErrandID)
+			return err == nil && d.State == "stop_unconfirmed" && d.RecoveryReason == "writer_unavailable"
+		}, 4*time.Second, 10*time.Millisecond)
 		select {
 		case w := <-rt.recovered:
 			require.Equal(t, a.ID, w.ID)
@@ -68,6 +72,10 @@ func TestErrandRecoveryOriginalAttempt(t *testing.T) {
 		case <-time.After(7 * time.Second):
 			t.Fatal("reopened service did not reattach the original attempt")
 		}
+		require.Eventually(t, func() bool {
+			d, err := reopened.Get(ctx, f.origin, a.ErrandID)
+			return err == nil && d.State == "running" && d.RecoveryReason == ""
+		}, 2*time.Second, 10*time.Millisecond)
 		require.Empty(t, rt.work)
 		select {
 		case <-rt.prompt:
@@ -130,15 +138,19 @@ func TestErrandRecoveryBeforePrompt(t *testing.T) {
 						return false
 					}
 					if unknown {
-						return d.State == "stop_unconfirmed" && d.Stop == nil
+						return d.State == "stop_unconfirmed" && d.Stop == nil && d.RecoveryReason == "writer_unavailable"
 					}
 					return d.State == "failed" && d.Stop != nil && d.Stop.AttemptID == a.ID && d.Stop.Boundary == b
 				}, 5*time.Second, 30*time.Millisecond)
 				if unknown {
+					summaries, err := f.store.ReadTaskSummaries(ctx, errands.TaskScope{WorkspaceID: f.origin.WorkspaceID, TaskID: f.origin.TaskID}, []string{a.ErrandID})
+					require.NoError(t, err)
+					require.Len(t, summaries, 1)
+					require.Equal(t, "writer_unavailable", summaries[0].RecoveryReason)
 					rt.available.Store(true)
 					require.Eventually(t, func() bool {
 						d, err := reopened.Get(ctx, f.origin, a.ErrandID)
-						return err == nil && d.Stop != nil && d.Stop.AttemptID == a.ID && d.Stop.Boundary == b
+						return err == nil && d.RecoveryReason == "" && d.Stop != nil && d.Stop.AttemptID == a.ID && d.Stop.Boundary == b
 					}, 5*time.Second, 30*time.Millisecond)
 				}
 				if stage == "lost-create-reply" {
