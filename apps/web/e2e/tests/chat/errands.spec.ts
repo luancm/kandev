@@ -21,6 +21,7 @@ test("inspect paged errand output and request cancellation from the parent conve
   const { task, id, cleanup } = await makeErrandTask(apiClient, seedData, backend, true);
   const firstRead = await holdInitialErrandDetail(testPage, task.id, id);
   try {
+    await testPage.setViewportSize({ width: 1600, height: 720 });
     await testPage.goto(`/t/${task.id}`);
     const entry = testPage.getByTestId("errand-entry");
     await entry.evaluate((element) => element.scrollIntoView({ block: "center" }));
@@ -31,20 +32,13 @@ test("inspect paged errand output and request cancellation from the parent conve
     await expect(testPage.getByText(outputMarker, { exact: true })).toHaveCount(0);
     await entry.getByRole("button", { name: "Inspect" }).click();
     const detail = testPage.getByTestId("errand-desktop-detail");
-    await firstRead.requested;
-    await expect(detail.getByRole("status")).toHaveText("Loading...");
-    const scroll = detail.getByTestId("errand-detail-scroll");
-    const skeleton = scroll.locator('[data-slot="skeleton"]').first();
-    await expect(skeleton).toBeInViewport();
-    await testPage.screenshot({
-      path: testInfo.outputPath("errand-desktop-loading.png"),
-      animations: "disabled",
-    });
-    const loadingTop = (await scroll.boundingBox())!.y;
-    firstRead.release();
+    const verifyStableLayout = await firstRead.captureLoading(
+      detail,
+      "Loading...",
+      testInfo.outputPath("errand-desktop-loading.png"),
+    );
     await expect(detail).toContainText("Worker observation 1");
-    await expect(skeleton).toHaveCount(0);
-    expect((await scroll.boundingBox())!.y).toBeCloseTo(loadingTop, 0);
+    await verifyStableLayout();
     await expect(
       testPage.getByText("Parent kept reviewing the handler.", { exact: true }),
     ).toBeVisible();
