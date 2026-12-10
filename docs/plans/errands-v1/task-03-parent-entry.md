@@ -108,7 +108,7 @@ At the slice gate, run Oxlint with the explicit changed TS/TSX path list and for
 
 ## Dependencies and inputs
 
-**03a, first contributor interaction.** Start after the Task 01 live proof. Own the authorized user detail/output/cancel API, the compact parent entry, desktop and phone navigation, paged output, basic execution state and report. Include the UI-03 task-reference count in this handoff. Exercise inspect, cancel and original-session return from the ordinary UI. Record a real brief, concurrent parent work, returned finding, decision it informed and how a reviewer can try it. Hand back the commit for the parent’s draft PR. Keep this work order in progress.
+**03a, first contributor interaction.** Start after the Task 01 live proof. Own the authorized user detail/output/cancel API, the compact parent entry, desktop and phone navigation, paged output, basic execution state and report. Include the UI-03 task-reference count in this handoff. Exercise inspect, cancel and original-session return from the ordinary UI. Record a real brief, concurrent parent work, returned finding, decision it informed and how a reviewer can try it. Hand the local commit and evidence to the parent for integration. Keep this work order in progress.
 
 **03b, recovery states and accessibility.** Start after Task 02 lands on the integrated branch. Own reconnect and rescope behavior, uncertain stop/return and failure presentation, and the remaining keyboard, viewport, focus and access-denial cases. Use the existing 03a components and service. Route defects in their original behavior to the 03a owner. Record integrated desktop and phone evidence before completing this order.
 

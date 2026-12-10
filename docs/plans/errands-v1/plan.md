@@ -47,12 +47,12 @@ flowchart LR
 | Order | Slice | Tier | Public seam and verification gate | Status |
 | --- | --- | --- | --- | --- |
 | 1 | [Host Worktree](task-01-host-worktree.md) | T3 | Authenticated start/get/cancel, actual tool worker, dirty checkout/live sibling, isolated output/journals, once-only return. `TestErrandHostWorktree*` and schema conformance. | blocked on Linux writer-stop proof |
-| 03a | [First contributor interaction](task-03-parent-entry.md) | T2 | Inspect and cancel from the parent on desktop and phone. Show what a real report helped the parent decide. Parent opens the draft PR on this evidence. | pending, depends on 01 proof |
+| 03a | [First contributor interaction](task-03-parent-entry.md) | T2 | Inspect and cancel from the parent on desktop and phone. Show what a real report helped the parent decide. Capture this evidence for the final PR description. | pending, depends on 01 proof |
 | 02 | [Identity and recovery](task-02-recovery-and-return.md) | T3 | Restart real stores/services, stale allocation, missing-runtime stop, immutable A/B returns, queue barriers and receipts. `TestErrandRecovery*` / `TestErrandReturn*`. | pending, depends on 03a handoff |
 | 03b | [Recovery states and accessibility](task-03-parent-entry.md) | T2 | Exercise return and reconnect states against the integrated backend and finish the desktop/phone acceptance cases. | pending, depends on 02 |
 | 04 | [Regression and scaling](task-04-regression-and-scaling.md) | T2 | Integrated desktop/phone runs, adjacent lifecycle callers, SQLite/PostgreSQL upgrade, 0/1,000/10,000 fixed-page measurements. | pending, depends on completed 03 |
 
-Work order 03 spans two handoffs. Record its first usable interaction before beginning recovery. Keep the work order open through its second handoff. The parent marks the same upstream PR ready once 02, all of 03 and 04 pass. The original November 26 package is preserved at `68573ca360`; the delivery branch starts from canonical main `b581c31ac5`.
+Work order 03 spans two handoffs. Record its first usable interaction before beginning recovery. Keep the work order open through its second handoff. After verification through 04, the parent hands over the integrated branch, SHA, checks, limitations and proposed PR text. All pull requests, including drafts, remain unopened. The original November 26 package is preserved at `68573ca360`; the delivery branch starts from canonical main `b581c31ac5`.
 
 ## Scope and constraints
 
