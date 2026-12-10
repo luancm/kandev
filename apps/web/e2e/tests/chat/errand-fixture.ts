@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { BackendContext } from "../../fixtures/backend";
 import type { SeedData } from "../../fixtures/test-base";
 import type { ApiClient } from "../../helpers/api-client";
@@ -9,6 +9,21 @@ import { waitForAgentMessage } from "../../helpers/session";
 
 export const briefName = "Trace the retry failure";
 export const outputMarker = "First error: retry budget exhausted";
+
+export async function holdInitialErrandDetail(page: Page, taskId: string, errandId: string) {
+  const requested = Promise.withResolvers<void>();
+  const hold = Promise.withResolvers<void>();
+  await page.route(
+    `**/api/v1/tasks/${taskId}/errands/${errandId}`,
+    async (route) => {
+      requested.resolve();
+      await hold.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  return { requested: requested.promise, release: hold.resolve };
+}
 
 export function errandReadingPosition(entry: Locator) {
   return entry.evaluate((element) => {

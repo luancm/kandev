@@ -4,6 +4,7 @@ import { test, expect } from "../../fixtures/test-base";
 import {
   blockedReport,
   errandReadingPosition,
+  holdInitialErrandDetail,
   makeErrandTask,
   outputMarker,
   retainBlockedReport,
@@ -97,6 +98,7 @@ test("inspect a blocked report when its return is unavailable", async ({
   testPage,
 }, testInfo) => {
   const { task, id, cleanup } = await makeErrandTask(apiClient, seedData, backend);
+  const firstRead = await holdInitialErrandDetail(testPage, task.id, id);
   try {
     retainBlockedReport(backend, id);
     await testPage
@@ -108,7 +110,20 @@ test("inspect a blocked report when its return is unavailable", async ({
     const inspect = entry.getByRole("button", { name: pt.errandInspect, exact: true });
     await inspect.tap();
     const detail = testPage.getByTestId("errand-phone-detail");
+    await firstRead.requested;
+    await expect(detail.getByRole("status")).toHaveText(pt.loading);
+    const scroll = detail.getByTestId("errand-detail-scroll");
+    const skeleton = scroll.locator('[data-slot="skeleton"]').first();
+    await expect(skeleton).toBeInViewport();
+    await testPage.screenshot({
+      path: testInfo.outputPath("errand-phone-loading-pt.png"),
+      animations: "disabled",
+    });
+    const loadingTop = (await scroll.boundingBox())!.y;
+    firstRead.release();
     await expect(detail).toContainText(pt.errandState_blocked);
+    await expect(skeleton).toHaveCount(0);
+    expect((await scroll.boundingBox())!.y).toBeCloseTo(loadingTop, 0);
     await expect(detail).toContainText(pt.errandReturn_unavailable);
     await expect(detail).toContainText("A sessão de origem já não pode receber o relatório.");
     await expect(detail).toContainText(blockedReport.summary);
@@ -123,6 +138,7 @@ test("inspect a blocked report when its return is unavailable", async ({
     await back.tap();
     await expect(inspect).toBeFocused();
   } finally {
+    firstRead.release();
     cleanup();
   }
 });
