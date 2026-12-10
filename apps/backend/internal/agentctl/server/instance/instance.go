@@ -12,6 +12,7 @@ import (
 
 	"github.com/kandev/kandev/internal/agentctl/acpcompat"
 	agentctltypes "github.com/kandev/kandev/internal/agentctl/types"
+	llmproxytypes "github.com/kandev/kandev/internal/agentctl/types/llmproxy"
 	"github.com/kandev/kandev/internal/common/acpprovider"
 	mcpprofile "github.com/kandev/kandev/internal/mcp/profile"
 	"github.com/kandev/kandev/internal/task/models"
@@ -125,7 +126,7 @@ func (i *Instance) LastActivity() time.Time {
 // An instance with any in-flight HTTP request (notably an open WebSocket
 // stream) is never considered idle.
 func (i *Instance) IsIdle(now time.Time, timeout time.Duration) bool {
-	if i.inflightRequests.Load() > 0 {
+	if i.HasProtectedWriter() || i.inflightRequests.Load() > 0 {
 		return false
 	}
 	last := i.LastActivity()
@@ -253,6 +254,19 @@ type CreateRequest struct {
 	// StripEnv lists environment variables to strip from the agent's child
 	// process environment entirely (not just set to empty).
 	StripEnv []string `json:"strip_env,omitempty"`
+
+	// AgentAuthMode selects managed vs destination-owned provider auth for the
+	// child environment. Empty preserves the legacy managed behavior.
+	AgentAuthMode         string `json:"agent_auth_mode,omitempty"`
+	AgentAuthModeExplicit bool   `json:"agent_auth_mode_explicit,omitempty"`
+	// AgentProviderEnvKeys are the selected agent's provider authentication
+	// keys. Executor mode removes inherited values for these keys.
+	AgentProviderEnvKeys []string `json:"agent_provider_env_keys,omitempty"`
+	// AgentProviderEnvKeyPrefixes are provider key prefixes that cannot be
+	// enumerated as exact names.
+	AgentProviderEnvKeyPrefixes []string `json:"agent_provider_env_key_prefixes,omitempty"`
+	// LLMProxy is the non-secret Mechanism A launch intent.
+	LLMProxy *llmproxytypes.Intent `json:"llm_proxy,omitempty"`
 
 	// ProviderGatewayAuth, when set, authenticates the ACP agent against an
 	// OpenAI-compatible gateway right after initialize.

@@ -11,6 +11,7 @@ import (
 	"github.com/kandev/kandev/internal/agentctl/types"
 	"github.com/kandev/kandev/internal/common/subproc"
 	"github.com/kandev/kandev/internal/errands"
+	"github.com/kandev/kandev/internal/task/models"
 )
 
 var errWriterContainment = errors.New("errand writer containment is unavailable")
@@ -61,7 +62,7 @@ func (m *Manager) AllocateErrand(ctx context.Context, w errands.Work) (types.Wri
 	admission := &errandAdmission{store, w.Attempt}
 	req := &LaunchRequest{Owner: errandExecutionOwner(w), OwnerAdmission: admission, CandidateExecutionID: w.ExecutionID,
 		AgentProfileID: w.Profile.ID, WorkspaceID: w.Origin.WorkspaceID, WorkspacePath: w.Path, TaskEnvironmentID: w.EnvironmentID,
-		EnvironmentFinalized: true, ExecutorType: legacyExecutorTypeLocalPC, InitialDeliverySubmissionID: w.SubmissionID,
+		EnvironmentFinalized: true, ExecutorType: string(models.ExecutorTypeWorktree), InitialDeliverySubmissionID: w.SubmissionID,
 		DeliveryStreamID: w.StreamID, DeliveryIncarnationID: w.ID, DeliveryHarnessGeneration: 1, StartAgent: true}
 	if _, err = m.Launch(ctx, req); err != nil {
 		return types.WriterBoundary{}, err
@@ -106,13 +107,18 @@ func (m *Manager) launchErrand(ctx context.Context, req *LaunchRequest) (*AgentE
 		return nil, errors.Join(errands.ErrNotAllocated, err)
 	}
 	execReq := &ExecutorCreateRequest{
-		InstanceID: w.ExecutionID, ProtectedCommand: command, ExecutorType: legacyExecutorTypeLocalPC,
+		InstanceID: w.ExecutionID, ProtectedCommand: command, ExecutorType: req.ExecutorType,
 		AgentConfig: agentConfig, AgentProfileID: info.ProfileID, Protocol: "acp", WorkspaceID: w.Origin.WorkspaceID, WorkspacePath: w.Path,
 		TaskEnvironmentID: w.EnvironmentID, SessionID: req.Owner.inventoryID(""), DurableJournalHostRoot: m.dataDir,
 		DurableJournalOwnerID: req.Owner.inventoryID(""), DeliveryStreamID: w.StreamID, DeliveryIncarnationID: w.ID, DeliveryHarnessGeneration: 1,
 		ErrandAttempt: &types.ErrandAttempt{ErrandID: w.ErrandID, AttemptID: w.ID, AllocationToken: w.Token, SubmissionID: w.SubmissionID},
-		Metadata:      map[string]interface{}{initialDeliverySubmissionIDMetadataKey: w.SubmissionID, MetadataKeyExecutorType: legacyExecutorTypeLocalPC},
+		Metadata:      map[string]interface{}{initialDeliverySubmissionIDMetadataKey: w.SubmissionID, MetadataKeyExecutorType: req.ExecutorType},
 	}
+	release, err := m.admitExecutorCreation(ctx, string(models.ExecutorTypeWorktree), "")
+	if err != nil {
+		return nil, errors.Join(errands.ErrNotAllocated, err)
+	}
+	defer release()
 	inst, err := rt.CreateInstance(ctx, execReq)
 	if err != nil {
 		return nil, err
