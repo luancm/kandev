@@ -1,9 +1,16 @@
 package errands_test
 
 import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	"github.com/kandev/kandev/internal/agentctl/types/streams"
+	"github.com/kandev/kandev/internal/db"
 	"github.com/kandev/kandev/internal/errands"
 	"github.com/stretchr/testify/require"
 )
@@ -19,6 +26,21 @@ func TestErrandUpgrade(t *testing.T) {
 		require.NoError(t, f.store.Bind(ctx, active, boundary))
 		require.NoError(t, f.store.Start(ctx, active))
 		require.NoError(t, f.store.RecordFrame(ctx, active, outputEvent(active, 1, "kept after restart")))
+		large := outputEvent(active, 2, "")
+		large.Type = streams.EventTypeToolUpdate
+		large.ToolName = "read"
+		large.ToolStatus = "completed"
+		large.ToolCallContents = []streams.ToolCallContentItem{
+			{Type: "content", Content: &streams.ContentBlock{Type: "text", Text: strings.Repeat("<aλ\x00\u2028", 10000)}},
+			{Type: "content", Content: &streams.ContentBlock{Type: "text", Text: "last tool line"}},
+		}
+		large.NormalizedPayload = streams.NewGeneric("read", map[string]string{"path": "notes.txt"})
+		require.NoError(t, f.store.RecordFrame(ctx, active, large))
+		require.NoError(t, f.store.RecordFrame(ctx, active, large))
+		normalized, err := json.MarshalIndent(large.NormalizedPayload, "", "  ")
+		require.NoError(t, err)
+		want := "read (completed)\n" + large.ToolCallContents[0].Content.Text + "\nlast tool line\n" + string(normalized)
+		assertPagedToolOutput(t, f.store, active, want)
 		_, err = f.store.Cancel(ctx, f.origin, active.ErrandID)
 		require.NoError(t, err)
 
@@ -30,6 +52,7 @@ func TestErrandUpgrade(t *testing.T) {
 		require.NoError(t, err)
 
 		legacy := f.pool.Writer()
+		prepareLegacyOutput(t, f, pending)
 		var inputID string
 		require.NoError(t, legacy.Get(&inputID, legacy.Rebind("SELECT input_id FROM errand_returns WHERE errand_id=?"), pending.ErrandID))
 		legacy.MustExec("ALTER TABLE errands DROP COLUMN recovery_reason")
@@ -46,12 +69,30 @@ func TestErrandUpgrade(t *testing.T) {
 			VALUES ('ordinary-message','sibling','task','ordinary-turn','user','original prompt','message',?,?)`), now, now)
 
 		for range 2 {
-			checkUpgradedErrands(t, f, active, pending, inputID)
+			checkUpgradedErrands(t, f, active, pending, inputID, want)
 		}
 	})
 }
 
-func checkUpgradedErrands(t *testing.T, f *fixture, active, pending errands.Attempt, inputID string) {
+func prepareLegacyOutput(t *testing.T, f *fixture, pending errands.Attempt) {
+	t.Helper()
+	legacy := f.pool.Writer()
+	legacy.MustExec("ALTER TABLE errand_events DROP COLUMN display_text")
+	legacy.MustExec("ALTER TABLE errand_events DROP COLUMN display_kind")
+	legacy.MustExec(legacy.Rebind(`WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<17)
+		INSERT INTO errand_events(attempt_id,stream_id,sequence,frame)
+		SELECT ?,?,n,'{"type":"message_chunk","text":"historical entry"}' FROM seq`), pending.ID, pending.StreamID)
+	const lastFrame = "UPDATE errand_events SET frame=? WHERE attempt_id=? AND stream_id=? AND sequence=17"
+	legacy.MustExec(legacy.Rebind(lastFrame), "{", pending.ID, pending.StreamID)
+	_, err := errands.NewStore(f.reopen())
+	require.ErrorContains(t, err, "initialize errand output")
+	column, err := db.ColumnExists(legacy, "errand_events", "display_text")
+	require.NoError(t, err)
+	require.False(t, column, "a failed later batch must roll back the added columns too")
+	legacy.MustExec(legacy.Rebind(lastFrame), `{"type":"message_chunk","text":"last historical entry"}`, pending.ID, pending.StreamID)
+}
+
+func checkUpgradedErrands(t *testing.T, f *fixture, active, pending errands.Attempt, inputID, display string) {
 	t.Helper()
 	ctx := t.Context()
 	pool := f.reopen()
@@ -66,6 +107,7 @@ func checkUpgradedErrands(t *testing.T, f *fixture, active, pending errands.Atte
 	require.NoError(t, err)
 	require.Len(t, frames.Output, 1)
 	require.Contains(t, frames.Output[0].Frame, "kept after restart")
+	assertPagedToolOutput(t, store, active, display)
 
 	detail, err = store.Get(ctx, f.origin, pending.ErrandID)
 	require.NoError(t, err)
@@ -73,6 +115,12 @@ func checkUpgradedErrands(t *testing.T, f *fixture, active, pending errands.Atte
 	require.NotNil(t, detail.Stop)
 
 	reader := pool.Reader()
+	var last []byte
+	require.NoError(t, reader.Get(&last, reader.Rebind("SELECT display_text FROM errand_events WHERE attempt_id=? AND stream_id=? AND sequence=17"), pending.ID, pending.StreamID))
+	require.Equal(t, "last historical entry", string(last))
+	var storedBytes int
+	require.NoError(t, reader.Get(&storedBytes, reader.Rebind("SELECT length(display_text) FROM errand_events WHERE attempt_id=? AND stream_id=? AND sequence=2"), active.ID, active.StreamID))
+	require.Equal(t, len(display), storedBytes)
 	var gotInput string
 	require.NoError(t, reader.Get(&gotInput, reader.Rebind("SELECT input_id FROM errand_returns WHERE errand_id=?"), pending.ErrandID))
 	require.Equal(t, inputID, gotInput)
@@ -87,4 +135,37 @@ func checkUpgradedErrands(t *testing.T, f *fixture, active, pending errands.Atte
 	var prompt string
 	require.NoError(t, reader.Get(&prompt, "SELECT content FROM task_session_messages WHERE id='ordinary-message' AND task_session_id='sibling'"))
 	require.Equal(t, "original prompt", prompt)
+}
+
+func assertPagedToolOutput(t *testing.T, store *errands.Store, active errands.Attempt, want string) {
+	t.Helper()
+	scope := errands.TaskScope{WorkspaceID: "workspace", TaskID: "task"}
+	const offset = len("read (completed)\n<aλ\x00\u2028")
+	oldCursor := fmt.Sprintf(`{"a":%q,"s":2,"o":%d}`, active.ID, offset)
+	cursor := base64.RawURLEncoding.EncodeToString([]byte(oldCursor))
+	_, err := store.ReadTaskOutput(t.Context(), errands.TaskScope{WorkspaceID: "other", TaskID: "task"}, active.ErrandID, cursor, 2)
+	require.ErrorIs(t, err, errands.ErrUnavailable)
+	var got strings.Builder
+	for pageNumber := 0; ; pageNumber++ {
+		require.Less(t, pageNumber, 50)
+		page, err := store.ReadTaskOutput(t.Context(), scope, active.ErrandID, cursor, 2)
+		require.NoError(t, err)
+		body, err := json.Marshal(page)
+		require.NoError(t, err)
+		require.LessOrEqual(t, len(body), 64<<10)
+		require.NotEmpty(t, page.Items)
+		for _, item := range page.Items {
+			require.EqualValues(t, 2, item.Sequence)
+			require.Equal(t, "tool_update", item.Kind)
+			require.Equal(t, offset+got.Len(), item.Offset)
+			require.True(t, utf8.ValidString(item.Text))
+			got.WriteString(item.Text)
+		}
+		if page.Next == "" {
+			break
+		}
+		require.NotEqual(t, cursor, page.Next)
+		cursor = page.Next
+	}
+	require.Equal(t, want[offset:], got.String())
 }

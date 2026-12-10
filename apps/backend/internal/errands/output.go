@@ -49,7 +49,12 @@ func appendOwnedFrame(ctx context.Context, tx *sqlx.Tx, r record, a Attempt, seq
 	if seq != last+1 || (r.Phase != phaseStarting && !setup) {
 		return ErrConflict
 	}
-	_, err = tx.ExecContext(ctx, tx.Rebind("INSERT INTO errand_events(attempt_id,stream_id,sequence,frame) VALUES(?,?,?,?)"), a.ID, a.StreamID, seq, frame)
+	kind, value, err := displayFrame(frame)
+	if err != nil {
+		return err
+	}
+	const insert = "INSERT INTO errand_events(attempt_id,stream_id,sequence,frame,display_kind,display_text) VALUES(?,?,?,?,?,?)"
+	_, err = tx.ExecContext(ctx, tx.Rebind(insert), a.ID, a.StreamID, seq, frame, kind, []byte(value))
 	if err != nil {
 		return err
 	}

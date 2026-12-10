@@ -86,6 +86,9 @@ func NewStore(pool *db.Pool) (*Store, error) {
 	if err = initializeParentEntries(tx); err != nil {
 		return nil, fmt.Errorf("initialize errand entries: %w", err)
 	}
+	if err = initializeTaskOutput(tx); err != nil {
+		return nil, fmt.Errorf("initialize errand output: %w", err)
+	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}

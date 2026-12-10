@@ -2,9 +2,11 @@ package errands
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"unicode/utf8"
 
@@ -14,10 +16,14 @@ import (
 )
 
 const (
-	outputPageBytes  = 63 << 10 // Reserve space for the response envelope and cursor.
-	outputChunkBytes = 8 << 10
-	outputPageRows   = 200
+	outputPageBytes      = 63 << 10 // Reserve space for the response envelope and cursor.
+	outputChunkBytes     = 8 << 10
+	outputPageRows       = 200
+	outputSourceRowBytes = 32 // Size column and the longest rendered event kind.
 )
+
+const outputSequenceKeys = "SELECT sequence FROM errand_events WHERE attempt_id=? AND stream_id=? AND sequence>=? ORDER BY sequence LIMIT ?"
+const taskDisplayChunk = "SELECT display_kind, length(display_text) AS size, substr(display_text,?,?) AS text FROM errand_events WHERE attempt_id=? AND stream_id=? AND sequence=?"
 
 type OutputItem struct {
 	Sequence int64  `json:"sequence"`
@@ -65,7 +71,7 @@ func (s *Store) ReadTaskOutput(ctx context.Context, scope TaskScope, id, after s
 	if limit < 1 || limit > outputPageRows {
 		return page, ErrConflict
 	}
-	tx, err := s.pool.Reader().BeginTxx(ctx, nil)
+	tx, err := s.pool.Reader().BeginTxx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return page, err
 	}
@@ -78,68 +84,110 @@ func (s *Store) ReadTaskOutput(ctx context.Context, scope TaskScope, id, after s
 	if err != nil {
 		return page, err
 	}
-	rows, err := tx.QueryxContext(ctx, tx.Rebind("SELECT sequence,frame FROM errand_events WHERE attempt_id=? AND stream_id=? AND sequence>=? ORDER BY sequence LIMIT ?"), r.ID, r.StreamID, cursor.Sequence, limit+1)
-	if err != nil {
+	var sequences []int64
+	if err := tx.SelectContext(ctx, &sequences, tx.Rebind(outputSequenceKeys), r.ID, r.StreamID, cursor.Sequence, limit+1); err != nil {
 		return page, err
 	}
-	defer func() { _ = rows.Close() }()
-	return buildTaskOutput(rows, cursor, limit)
+	if cursor.Offset > 0 && (len(sequences) == 0 || sequences[0] != cursor.Sequence) {
+		return page, ErrConflict
+	}
+	return buildTaskOutput(ctx, tx, r.StreamID, sequences, cursor, limit)
 }
 
-func buildTaskOutput(rows *sqlx.Rows, cursor outputCursor, limit int) (TaskOutput, error) {
+type outputBudget struct {
+	source, encoded int
+}
+
+func buildTaskOutput(ctx context.Context, tx *sqlx.Tx, stream string, sequences []int64, cursor outputCursor, limit int) (TaskOutput, error) {
 	page := TaskOutput{Items: []OutputItem{}}
-	budget := outputPageBytes
-	for i := 0; rows.Next(); i++ {
-		var frame Frame
-		if err := rows.StructScan(&frame); err != nil {
-			return page, err
-		}
+	budget := outputBudget{source: errandPageCap - len(sequences)*8, encoded: outputPageBytes}
+	for i, sequence := range sequences {
 		offset := 0
-		if frame.Sequence == cursor.Sequence {
+		if sequence == cursor.Sequence {
 			offset = cursor.Offset
 		}
 		if i == limit {
-			page.Next = (outputCursor{cursor.Attempt, frame.Sequence, offset}).encode()
+			page.Next = (outputCursor{cursor.Attempt, sequence, offset}).encode()
 			return page, nil
 		}
-		nextOffset, err := appendOutputFrame(&page, frame, offset, limit, &budget)
+		pos := outputCursor{cursor.Attempt, sequence, offset}
+		next, err := appendTaskDisplay(ctx, tx, stream, pos, &page, limit, &budget)
 		if err != nil {
 			return page, err
 		}
-		if nextOffset >= 0 {
-			page.Next = (outputCursor{cursor.Attempt, frame.Sequence, nextOffset}).encode()
+		if next >= 0 {
+			pos.Offset = next
+			page.Next = pos.encode()
 			return page, nil
 		}
 	}
-	return page, rows.Err()
+	return page, nil
 }
 
-func appendOutputFrame(page *TaskOutput, frame Frame, offset, limit int, budget *int) (int, error) {
-	kind, value, err := displayFrame(frame.Frame)
-	if err != nil {
-		return -1, err
-	}
-	if offset > len(value) || (offset < len(value) && !utf8.RuneStart(value[offset])) {
-		return -1, ErrConflict
-	}
-	for offset < len(value) {
-		end := min(offset+outputChunkBytes, len(value))
-		for end < len(value) && !utf8.RuneStart(value[end]) {
-			end--
+func appendTaskDisplay(ctx context.Context, tx *sqlx.Tx, stream string, pos outputCursor, page *TaskOutput, limit int, budget *outputBudget) (int, error) {
+	for len(page.Items) < limit {
+		size := min(outputChunkBytes, budget.source-outputSourceRowBytes-1)
+		if size < utf8.UTFMax {
+			break
 		}
-		item := OutputItem{frame.Sequence, offset, kind, value[offset:end]}
+		item, more, err := readTaskDisplayChunk(ctx, tx, stream, pos, size, budget)
+		if err != nil {
+			return -1, err
+		}
+		if item.Text == "" {
+			return -1, nil
+		}
 		encoded, err := json.Marshal(item)
 		if err != nil {
 			return -1, err
 		}
-		if len(page.Items) == limit || len(encoded)+1 > *budget {
-			return offset, nil
+		if len(encoded)+1 > budget.encoded {
+			break
 		}
 		page.Items = append(page.Items, item)
-		*budget -= len(encoded) + 1
-		offset = end
+		budget.encoded -= len(encoded) + 1
+		if !more {
+			return -1, nil
+		}
+		pos.Offset += len(item.Text)
 	}
-	return -1, nil
+	return pos.Offset, nil
+}
+
+func readTaskDisplayChunk(ctx context.Context, tx *sqlx.Tx, stream string, pos outputCursor, size int, budget *outputBudget) (OutputItem, bool, error) {
+	item := OutputItem{Sequence: pos.Sequence, Offset: pos.Offset}
+	if pos.Offset >= math.MaxInt32 {
+		return item, false, ErrConflict
+	}
+	var result struct {
+		Kind string `db:"display_kind"`
+		Size int
+		Text []byte
+	}
+	err := tx.GetContext(ctx, &result, tx.Rebind(taskDisplayChunk), pos.Offset+1, size+1, pos.Attempt, stream, pos.Sequence)
+	if err != nil {
+		return item, false, err
+	}
+	if len(result.Text) > size+1 || len(result.Kind)+8 > outputSourceRowBytes {
+		return item, false, fmt.Errorf("errand display source exceeded the %d-byte chunk bound", size+1)
+	}
+	budget.source -= len(result.Text) + outputSourceRowBytes
+	if pos.Offset > result.Size {
+		return item, false, ErrConflict
+	}
+	data := result.Text
+	more := len(data) > size
+	if more {
+		for size > 0 && !utf8.RuneStart(data[size]) {
+			size--
+		}
+		data = data[:size]
+	}
+	if !utf8.Valid(data) {
+		return item, false, ErrConflict
+	}
+	item.Kind, item.Text = result.Kind, string(data)
+	return item, more, nil
 }
 
 func displayFrame(raw string) (string, string, error) {

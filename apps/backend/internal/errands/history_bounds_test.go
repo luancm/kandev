@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const outputSelect = `SELECT sequence,frame FROM errand_events WHERE attempt_id=? AND stream_id=? AND sequence>=? ORDER BY sequence LIMIT ?`
+const outputSelect = `SELECT sequence FROM errand_events WHERE attempt_id=? AND stream_id=? AND sequence>=? ORDER BY sequence LIMIT ?`
 
 func historyFixture(t testing.TB, f *fixture, completed int) (errands.Attempt, []string) {
 	t.Helper()
@@ -40,8 +40,10 @@ func historyFixture(t testing.TB, f *fixture, completed int) (errands.Attempt, [
 		SELECT 'attempt-'||n,'done-'||n,'token-'||n,'settled',environment_id,owner_id,generation,workspace_path,selection,'execution-'||n,'submission-'||n,'stream-'||n
 		FROM seq CROSS JOIN errand_attempts WHERE id=?`, completed, active.ID)
 	const frame = `{"type":"message_chunk","text":"bounded worker output"}`
-	seed(`INSERT INTO errand_events(attempt_id,stream_id,sequence,frame) SELECT 'attempt-'||n,'stream-'||n,1,? FROM seq`, completed, frame)
-	seed(`INSERT INTO errand_events(attempt_id,stream_id,sequence,frame) SELECT ?,?,n,? FROM seq`, 10000, active.ID, active.StreamID, frame)
+	const insert = `INSERT INTO errand_events(attempt_id,stream_id,sequence,frame,display_kind,display_text) `
+	value := []byte("bounded worker output")
+	seed(insert+`SELECT 'attempt-'||n,'stream-'||n,1,?,'message_chunk',? FROM seq`, completed, frame, value)
+	seed(insert+`SELECT ?,?,n,?,'message_chunk',? FROM seq`, 10000, active.ID, active.StreamID, frame, value)
 	require.NoError(t, tx.Commit())
 	_, err = pool.ExecContext(ctx, "ANALYZE errand_events")
 	require.NoError(t, err)
@@ -69,11 +71,13 @@ func TestErrandBoundedReads(t *testing.T) {
 func checkHistoryByteBoundary(t *testing.T, f *fixture, active errands.Attempt) {
 	t.Helper()
 	scope := errands.TaskScope{WorkspaceID: f.origin.WorkspaceID, TaskID: f.origin.TaskID}
-	large, err := json.Marshal(outputEvent(active, 1, strings.Repeat("<aλ", 10000)))
+	value := strings.Repeat("<aλ", 10000)
+	large, err := json.Marshal(map[string]string{"type": "message_chunk", "text": value})
 	require.NoError(t, err)
+	require.Len(t, large, 90034)
 	writer := f.pool.Writer()
-	_, err = writer.ExecContext(t.Context(), writer.Rebind("UPDATE errand_events SET frame=? WHERE attempt_id=? AND stream_id=? AND sequence=1"),
-		string(large), active.ID, active.StreamID)
+	_, err = writer.ExecContext(t.Context(), writer.Rebind("UPDATE errand_events SET frame=?,display_text=? WHERE attempt_id=? AND stream_id=? AND sequence=1"),
+		string(large), []byte(value), active.ID, active.StreamID)
 	require.NoError(t, err)
 	for _, limit := range []int{50, 200} {
 		page, err := f.store.ReadTaskOutput(t.Context(), scope, active.ErrandID, "", limit)
@@ -130,11 +134,13 @@ func TestErrandSparseOutputAdvancesWithinPageLimit(t *testing.T) {
 		active, _, err := f.store.Reserve(ctx, f.origin, f.brief, f.profile)
 		require.NoError(t, err)
 		writer := f.pool.Writer()
-		seed := writer.Rebind("INSERT INTO errand_events(attempt_id,stream_id,sequence,frame) VALUES(?,?,?,?)")
+		seed := writer.Rebind("INSERT INTO errand_events(attempt_id,stream_id,sequence,frame,display_kind,display_text) VALUES(?,?,?,?,?,?)")
+		control, err := json.Marshal(map[string]string{"type": "session_status", "text": strings.Repeat("<aλ", 10000)})
+		require.NoError(t, err)
 		for i := 1; i < 4; i++ {
-			writer.MustExec(seed, active.ID, active.StreamID, i, `{"type":"session_status"}`)
+			writer.MustExec(seed, active.ID, active.StreamID, i, string(control), "", []byte(""))
 		}
-		writer.MustExec(seed, active.ID, active.StreamID, 4, `{"type":"message_chunk","text":"visible after control frames"}`)
+		writer.MustExec(seed, active.ID, active.StreamID, 4, `{"type":"message_chunk","text":"visible after control frames"}`, "message_chunk", []byte("visible after control frames"))
 		scope := errands.TaskScope{WorkspaceID: f.origin.WorkspaceID, TaskID: f.origin.TaskID}
 		var cursor string
 		for range 3 {
@@ -159,14 +165,14 @@ func explainHistory(t *testing.T, reader *sqlx.DB, active errands.Attempt, limit
 		var lines []string
 		require.NoError(t, reader.Select(&lines, reader.Rebind("EXPLAIN (ANALYZE, BUFFERS) "+outputSelect), args...))
 		plan := strings.Join(lines, "\n")
-		require.Contains(t, plan, "Index Scan using errand_events_pkey")
+		require.Contains(t, plan, "using errand_events_pkey")
 		t.Logf("PostgreSQL SQL-only keyset plan (%d-row request):\n%s", limit, plan)
 		return
 	}
 	var id, parent, unused int
 	var detail string
 	require.NoError(t, reader.QueryRow("EXPLAIN QUERY PLAN "+outputSelect, args...).Scan(&id, &parent, &unused, &detail))
-	require.Contains(t, detail, "SEARCH errand_events USING INDEX")
+	require.Contains(t, detail, "SEARCH errand_events USING COVERING INDEX")
 	require.Contains(t, detail, "sequence>?")
 	t.Logf("SQLite SQL-only keyset plan (%d-row request): %s", limit, detail)
 }

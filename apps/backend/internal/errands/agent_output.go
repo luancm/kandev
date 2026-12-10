@@ -75,8 +75,7 @@ func appendRawOutput(ctx context.Context, tx *sqlx.Tx, stream string, page *Page
 	var sequences []int64
 	// Lookahead fetches only keys. A chunk is read only after reserving its
 	// maximum encoded size in the remaining response budget.
-	const keys = "SELECT sequence FROM errand_events WHERE attempt_id=? AND stream_id=? AND sequence>=? ORDER BY sequence LIMIT ?"
-	if err := tx.SelectContext(ctx, &sequences, tx.Rebind(keys), c.Attempt, stream, c.Sequence, limit+1); err != nil {
+	if err := tx.SelectContext(ctx, &sequences, tx.Rebind(outputSequenceKeys), c.Attempt, stream, c.Sequence, limit+1); err != nil {
 		return err
 	}
 	if c.Offset > 0 && (len(sequences) == 0 || sequences[0] != c.Sequence) {
