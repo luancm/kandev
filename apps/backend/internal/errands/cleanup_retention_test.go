@@ -64,15 +64,24 @@ func TestErrandCleanupRetainsUncertainWake(t *testing.T) {
 		queue := messagequeue.NewService(repo, 10, logger.Default())
 		identity := messagequeue.QueueSessionIdentity{TaskID: f.origin.TaskID, SessionID: f.origin.SessionID, SessionIncarnationID: "inc-parent"}
 		cancelled, cancelledReceipt := admitUnallocatedReport(t, f, queue, identity, "retired")
-		uncertain, uncertainReceipt := admitUnallocatedReport(t, f, queue, identity, "uncertain")
 		_, err = repo.DeleteByIDForSession(ctx, identity, cancelledReceipt)
 		require.NoError(t, err)
-		_, _, err = queue.ManagedInputStorage().SettleManagedInput(ctx, identity, uncertainReceipt, "", "", messagequeue.ManagedInputStateUncertain, "dispatch_attempted_without_receipt")
+
+		accepted, acceptedReceipt := admitUnallocatedReport(t, f, queue, identity, "accepted")
+		inputs := queue.ManagedInputStorage()
+		_, _, err = inputs.MarkManagedInputRunning(ctx, identity, acceptedReceipt, "delivered-turn", "parent-execution")
+		require.NoError(t, err)
+		_, _, err = inputs.SettleManagedInput(ctx, identity, acceptedReceipt, "delivered-turn", "parent-execution", messagequeue.ManagedInputStateCompleted, "turn_completed")
+		require.NoError(t, err)
+
+		uncertain, uncertainReceipt := admitUnallocatedReport(t, f, queue, identity, "uncertain")
+		_, _, err = inputs.SettleManagedInput(ctx, identity, uncertainReceipt, "", "", messagequeue.ManagedInputStateUncertain, "dispatch_attempted_without_receipt")
 		require.NoError(t, err)
 
 		writer.MustExec(writer.Rebind("UPDATE tasks SET archived_at=? WHERE id=?"), time.Now().UTC(), f.origin.TaskID)
 		require.NoError(t, f.store.FenceTaskCleanup(ctx, f.origin.TaskID))
 		requireErrandRows(t, f, cancelled, 1)
+		requireErrandRows(t, f, accepted, 1)
 		requireErrandRows(t, f, uncertain, 1)
 
 		tasks, err := taskrepo.NewWithDB(writer, f.pool.Reader(), logger.Default())
@@ -82,6 +91,7 @@ func TestErrandCleanupRetainsUncertainWake(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, reopened.FenceTaskCleanup(ctx, f.origin.TaskID))
 		requireErrandRows(t, f, cancelled, 0)
+		requireErrandRows(t, f, accepted, 0)
 		requireErrandRows(t, f, uncertain, 1)
 	})
 }

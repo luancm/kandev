@@ -1,7 +1,7 @@
 ---
 id: "04-regression-and-scaling"
 title: "Verify upgrades, ordinary paths and bounded history"
-status: pending
+status: in_progress
 wave: 5
 depends_on:
   - "02-recovery-and-return"
@@ -97,4 +97,22 @@ Bounded browser loading can conceal a full server history read. A shared result 
 
 ## Results
 
-Pending. Add measured fixture rows and command results here, preserving enough context to reproduce them. When every work order and paired AC passes, promote the requirement to active, design to current and plan to implemented in one reconciliation; do not do so while feasibility, provider support, migration or benchmark evidence is missing.
+Work branch `feature/verify-errands-upgra-gv4` fast-forwarded to the accepted integration `45ccac2e25bd08fd0a49a32e474f2b4dd3329d28`. Fetched canonical `upstream/main` at `ba954d7853906ad8e395da93dc39542da7e4063d`. The current integration has `1c95f0d8871a964ac44a1b148577cbb1c6cfc0a4` as its merge base with both. Compare to the merge base for an equivalent source baseline. No CI merge-base observation is available.
+
+The populated upgrade fixture reopens each store twice. Both stores retain the unfinished worker frame, pending return identity, and ordinary sibling prompt. The projection restores one anchor per Errand and the task count. The cleanup fence rejects reclaim while writer stop is unverified.
+
+The keyed task-output measurements used a fixed active attempt with 10,000 frames and separately seeded completed Errands. At completed counts 0, 1,000, and 10,000, the 50-row response was 4,145 bytes and the 200-row response was 16,398 bytes on both stores. The oversized escaped fixture produced three chunks and 55,588 response bytes at both limits, with a cursor into the same frame. Visible parent summary batches held 1, 20, and 20 records and used 120, 1,840, and 1,840 bytes. SQLite used the attempt/stream/sequence primary-key range search. PostgreSQL used the same key with 51 and 201 actual SQL rows at limits 50 and 200, respectively, including lookahead. The browser requests 20 output items in ordinary use. The browser measurement fixture requests 50 and 200 through the same endpoint and renders that response using the existing detail surface.
+
+The equivalent SQLite and PostgreSQL ordinary fixtures on matched main and the candidate used two queries and 1,018 serialized bytes for session tabs, two queries and 1,687 bytes for session-summary observations, and one query and 351 bytes for the task detail DTO. Payload hashes, SQLite query plans, and PostgreSQL scan nodes and actual row counts matched after pinning the task timestamps at fixture setup. This observes the repository and DTO boundary. Full ordinary boot is checked separately.
+
+SQLite scan-status replayed the production keyset statement with the same SQLite 3.51.1 amalgamation. It visited 51 and 201 index rows, including lookahead, and returned 2,805 and 11,055 raw frame bytes at all three history sizes. The Chromium fixture used tool rows so the renderer displayed one record per measured item. The 50- and 200-row responses used 4,045 and 15,998 bytes and produced 1,050 and 4,200 rendered text bytes. The browser hydrated 1 parent summary at zero completed Errands and 4–11 at nonzero sizes, within the 20-entry visible batch. A focused rerun measured 2.0–12.2 ms between the browser's resource `responseEnd` and the mutation that rendered the expected row count. The six cases passed. The times are diagnostic.
+
+**Originating-agent output regression.** An eligible 70 KiB worker frame originally produced a 72,280-byte page at limit 50 on both stores. The revised read takes one bounded keyset page of sequence keys and fetches exact-attempt UTF-8 bytes within the response budget. The focused two-store test reconstructs escaped multibyte output byte-for-byte across continuation cursors. Original failing evidence remains under `../evidence/wo04/cap-*`. The sparse browser read now inspects the requested number of frames plus one lookahead and advances across pages that contain only control frames. The browser's SQLite statement still materialized a selected 90,034-byte worker frame before display conversion. This source-read gate needs a disposition for the retained representation. See `../evidence/wo04/sqlite-scanstatus-and-source.log`.
+
+**Deleted-origin retention regression.** A cancelled attempt originally retained one output row after confirmed stop, task-row deletion and return retirement. The focused two-store test now prunes that row and its Errand-owned attempt and return rows. Archive retains history, an uncertain wake keeps its evidence, and a stopped worker awaiting release still blocks destructive cleanup. No deleted-origin provider wake was issued. The original fixture and failure remain under `../evidence/wo04/retention-*`.
+
+The original host build and its isolated retry both terminated with exit 143 in `build-e2e-send-now-fixture`. The parent confirmed scope OOMs, took the bounded fixture retry, and routed the two persistence regressions back to this work order. The candidate `79bd3d75160e10f824855eda174691133969fce8` built successfully with the Send Now compiler flags passed directly to Go. The unchanged artifacts passed strict Chromium 23/23 and mobile Chrome 9/9, covering Errands and ordinary Send Now, transient retry, and durable output delivery. SQL guard passed. Exact commands, build digests and raw logs are under `../evidence/wo04/` relative to the checkout.
+
+The live Codex ACP 2.12.1 qualification used bundled Codex CLI 0.172.0 with `gpt-6.1-sol` over ACP stdio on Linux 7.0.12-1-pve x86_64 with cgroup v2. It passed in 273.75 seconds. Worker/parent/sibling files measured 152/120/332 bytes at confirmed stop and 152/136/348 two seconds later. The assigned edit, unrelated dirty bytes, and exact-origin report and admission IDs survived the backend restart. The independent fixture for unavailable placement refused the errand with zero instance starts and still admitted an ordinary task session. See `../evidence/wo04/provider-final.log`.
+
+The full two-store Errand suite passed in 94.243 seconds and store conformance passed in 212.232 seconds, including the previous-stable fixture and required store catalog. Shared delivery retention sources are outside this diff. See `../evidence/wo04/conformance-dual.log`.

@@ -545,11 +545,15 @@ a usable task reference, or references with ambiguous titles, remain plain text.
 
 Ask a supported Codex ACP agent in a Linux Host Worktree task to run an errand with a specific goal and assigned paths. For example, ask it to trace a failing retry in one log while you continue reviewing the handler. An errand runs in your task's checkout. Keep its assigned files clear of concurrent edits.
 
+The initial supported configuration is a single-user Linux Host Worktree with systemd and cgroup v2 worker isolation. The qualified profile uses Codex ACP 2.12.1, Codex CLI 0.172.0, and the `gpt-6.1-sol` model. Kandev checks whether the profile and executor can isolate and stop an errand before it starts a worker.
+
 Choose **Inspect** on the errand entry in the conversation. The detail shows the brief, effective model, current state, and pages of read-only worker output. On a phone, use **Back** to return to the same conversation. Choose **Cancel errand** to stop the worker. Partial edits may remain in the checkout.
 
 If the connection drops, the details reopen the selected output page after reconnecting and checking access. Choose **Retry** if a page fails to load. **Stop unconfirmed** means Kandev is still missing proof that the worker and its tools stopped. Check the reason in the details and choose **Retry stop** when the worker is reachable again.
 
 The errand report appears in the originating conversation when it can be returned. The details retain the report, including any evidence, touched files, and decision needed, even when the original session cannot receive it. **Delivery unconfirmed** means the report is saved and Kandev could not verify delivery to the original session.
+
+Archiving a task keeps its errand history available for inspection. When you delete a task, Kandev retains errand evidence while it still needs to verify a worker has stopped or resolve a pending report.
 
 ### Navigate long chat transcripts
 
