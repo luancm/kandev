@@ -1,7 +1,7 @@
 ---
 id: "02-recovery-and-return"
 title: "Recover original execution and immutable parent returns"
-status: pending
+status: completed
 wave: 3
 depends_on:
   - "01-host-worktree"
@@ -99,4 +99,48 @@ The managed-input storage is reusable but its plugin-facing service is installat
 
 ## Results
 
-Pending. Record exact restart/dispatch fault points, identities/digests and observed receipt states for the matrix, plus every required command and result. Do not claim once-only parent delivery from an outbox-only unit test.
+Work ran on `feature/recover-errands-and-h66` from the reviewed integration `40fb65455e39aa14c74a4f65b02a98db3c4d223a`. The parent owns integration. Local commits `3e86d97499033078a6280d123593865da2926eb9` and `f608a8e6c8758df7a664af21cab4fef83c5265c6` recover FIFO readiness and publish compact entries and canonical reports from their source transactions. Commit `1364aa87564b52d6465b4531b85611fe547626f4` implements protected reattachment, policy drain, pinned profile selection, dispatch fencing and wake recovery. All implementation commit hooks passed.
+
+| Scenario | Evidence |
+| --- | --- |
+| Original attempt and projection | Fresh services reopened the original stores and reused the execution, submission, stream and committed cursor. Duplicate frames, gaps and foreign submissions did not add output. At the allocation and bind boundaries, the worker retained uncertainty or stopped the authenticated original allocation. It issued no replacement prompt. |
+| Stop, terminal arbitration and policy | Cancellation raced report acceptance on SQLite and PostgreSQL. One outcome and outbox row survived. Loss of the release acknowledgment retried release against the stored stop receipt. Active and recovered Host Worktree inventory used the attempt owner and exact stop boundary, released the checkout and queued the cancellation report to its original parent. Unreachable runtime retained the checkout and exposed `stop_unconfirmed`. New allocations require the authenticated peer to advertise the boundary-checked stop operation. |
+| Protected writer | The qualified Linux Codex writer continued to append after generic instance deletion and stale-manager stop were rejected. Matching stop froze it at 6 bytes, events inode 789367. The test inspected kernel membership and verified that the file stayed frozen. |
+| Immutable A/B and bounded FIFO | Both stores kept distinct payloads, digests and canonical message IDs after A's lost queue acknowledgment, intervening user input, B's completion, service restart and replay of A. Auto-merge on and off gave the same order. Full queue and a held session admission lock admitted no extra entry. |
+| Admission barriers and disposition | Busy, stopped, pending-permission and pending-question origins could not dispatch. Ready origins could. After settlement, archiving the task, replacing the incarnation, or deleting the session left the report inspectable and the FIFO empty on both databases. Clear and individual removal retained the original report and recorded `user_removed`. Unidentified external acceptance remained uncertain after reopening. Terminal evidence from another incarnation could not promote it to accepted. |
+| Live idle origin | Real Codex ACP and two Chromium contexts observed the compact entry, backend crash, original attempt reattachment and one canonical report. One context disconnected before completion and automatically hydrated on reconnect. Both saw the result without a user request. The idle parent accepted submission for receipt `cdc209a8-5c00-4c35-970d-ecaad4b1c897`. The worker start counter remained one. |
+| Live busy origin and lost provider acknowledgment | The report appeared once on both pages of the originating conversation while the original parent was busy, with zero return submissions at that point. On idle the same parent received its identified prompt. A deliberate SQL failure prevented recording the managed acceptance link. The exact delivery submission completed, the managed receipt remained uncertain, and another backend restart preserved the turn count and empty FIFO. Receipt `52a17195-a812-4f15-92c7-2c910e55d5b6`. |
+| Profile selection | The parent recorded the compatible subset at `1d945a535a`. Explicit qualified concrete selection wins. Omitted or matching logical selection can reuse the verified pinned concrete profile and model. Missing, ambiguous, ineligible or fresh dynamic selections fail before allocation. A replay after routing changes retains the original binding and does not advance parent routing generation. Pre-binding rows retain their historical concrete choice after upgrade. |
+| Worker restrictions | The permission workflow retired the blocked request and rejected late approval. Reopening yielded the same report and original protected file bytes. The parent received one report and no worker permission barrier. |
+
+The browser check used the integrated 03a Chromium UI from its existing distribution. Same-epoch publication used the transient revision receipt from the original insert. After an epoch change the existing conversation subscription supplied its bounded authorized snapshot. SQLite backed the live browser and provider fixtures. Separate real-store tests covered SQLite and isolated PostgreSQL 16.
+
+### Verification commands
+
+Commands ran from `apps/backend` unless stated otherwise. The shared lock serialized the heavy jobs. The evidence directory is a sibling of the checkout in this Kandev task workspace.
+
+```sh
+evidence=$(cd ../../../evidence/wo02 && pwd)
+pgroot=$(cat "$evidence/pgroot")
+export KANDEV_TEST_POSTGRES_DSN="postgresql:///postgres?host=$pgroot/socket&port=55439"
+verify() {
+  high=$1 max=$2 target=$3
+  shift 3
+  flock /tmp/kandev-errands-mvp-verify.lock systemd-run --user --scope --quiet -p MemoryHigh="$high" -p MemoryMax="$max" -p MemorySwapMax=256M -p CPUQuota=200% env GOMAXPROCS=2 GOMEMLIMIT="$target" GOFLAGS=-p=1 "$@"
+}
+verify 6G 8G 4GiB go test -trimpath -race -count=1 ./internal/errands/... ./internal/backendapp ./internal/agent/runtime/lifecycle ./internal/agentctl/server/instance ./internal/agentctl/server/process ./internal/task/repository/sqlite -run 'TestErrand|TestExecutorPolicy|TestPolicyRejects|TestCurrentTurnAuthority|TestListPendingInteractions'
+verify 9G 10G 6GiB go test -trimpath '-gcflags=github.com/kandev/kandev/internal/orchestrator=-N -l -c=1' -race -count=1 ./internal/orchestrator ./internal/orchestrator/messagequeue ./internal/mcp/handlers -run 'Test.*(Errand|ManagedInput|SessionAdmission|MessageTask|CheckQueueAdmissionReadiness)'
+flock /tmp/kandev-errands-mvp-verify.lock systemd-run --user --scope --quiet -p MemoryHigh=3G -p MemoryMax=4G -p MemorySwapMax=256M -p CPUQuota=175% env GOMAXPROCS=2 GOMEMLIMIT=1GiB GOFLAGS=-p=1 go test -trimpath -race ./internal/persistence/storeconformance ./internal/persistence/requiredstores -count=1
+flock /tmp/kandev-errands-mvp-verify.lock env GOMAXPROCS=2 GOMEMLIMIT=2GiB GOFLAGS=-p=1 go test -trimpath -race -count=1 ./internal/errands -run '^TestErrandReturnRetiresUnavailableOrigin$'
+flock /tmp/kandev-errands-mvp-verify.lock env GOMAXPROCS=2 GOMEMLIMIT=1GiB GOFLAGS=-p=1 go run -trimpath ./cmd/sqlguard ./internal
+bridge=/tmp/wo01-close-48qEIT1R/bridge/node_modules/.bin/codex-acp
+web=/home/luancm/.kandev/tasks/make-errands-usable_esg7y61d/kandev/apps/web/dist
+flock /tmp/kandev-errands-mvp-verify.lock systemd-run --user --scope --quiet -p MemoryHigh=3G -p MemoryMax=4G -p MemorySwapMax=256M -p CPUQuota=150% env GOMAXPROCS=2 GOMEMLIMIT=1GiB GOFLAGS=-p=1 KANDEV_TEST_USER_SYSTEMD=1 KANDEV_TEST_PINNED_CODEX_ACP="$bridge" go test -trimpath -race ./internal/agentctl/server/instance -run '^TestProtectedCodexInstanceStop$' -count=1 -v
+verify 6G 8G 4GiB env KANDEV_TEST_ERRAND_WEB_DIST="$web" KANDEV_ERRAND_LIVE_AGENT=codex-acp KANDEV_TEST_PINNED_CODEX_ACP="$bridge" go test -trimpath -race -count=1 -timeout=15m -v ./internal/backendapp -run '^TestErrand(RecoveryRetainedCodex|ReturnLostProviderReceipt)$'
+verify 6G 8G 4GiB go test -trimpath -race -count=1 ./internal/errands/... ./internal/backendapp ./internal/agent/runtime/lifecycle ./internal/agentctl/server/api -run 'TestErrand|TestExecutorPolicy|TestPolicyRejects|Test.*WriterBoundary'
+flock /tmp/kandev-errands-mvp-verify.lock systemd-run --user --scope --quiet -p MemoryHigh=10500M -p MemoryMax=11500M -p MemorySwapMax=256M -p CPUQuota=200% env GOFLAGS="-trimpath -p=1 '-gcflags=github.com/kandev/kandev/internal/orchestrator=-N -l -c=1'" GOMAXPROCS=2 GOMEMLIMIT=6GiB golangci-lint run ./internal/agent/runtime/agentctl ./internal/agent/runtime/lifecycle ./internal/agentctl/server/api ./internal/agentctl/server/instance ./internal/agentctl/server/process ./internal/agentctl/types ./internal/backendapp ./internal/errands ./internal/orchestrator ./internal/orchestrator/messagequeue ./internal/task/repository/sqlite ./internal/task/repository/turnsql --new-from-rev=93c6a72a1d639120817c3192624a4cc93eded058 --timeout=18m --concurrency=2
+```
+
+The live idle and busy scenarios passed twice. On the final implementation they passed in 104.75 s and 101.25 s respectively. The final live run is in `../evidence/wo02/provider-confirm.log` and includes the attempt, execution, stream and submission IDs for each receipt. The protected Linux writer test passed in 6.80 s. Store conformance passed in 210.599 s and required stores in 19.960 s. SQL guard exited 0. All six packages in the first race gate passed. The unavailable-origin race passed in 5.507 s. The orchestrator, queue and MCP race cases passed in 1.854 s, 1.730 s and 17.033 s respectively. The initially optimized full orchestrator test compiler exceeded its bounded memory scope. The successful compiler scope started at 9/10 GiB high/max and finished at 10500/11500 MiB. The targeted compiler flags above apply only to that package and retain race instrumentation.
+
+The four packages in the post-refactor race check passed. Changed-package lint reported zero issues. From repository root, `python3 scripts/list-docs.py validate` validated 494 decisions and 2,258 specifications, and `git diff --check` and `git diff --cached --check` passed.
