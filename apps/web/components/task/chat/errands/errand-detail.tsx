@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { IconArrowLeft, IconX } from "@tabler/icons-react";
 import { Button } from "@kandev/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@kandev/ui/dialog";
+import { Skeleton } from "@kandev/ui/skeleton";
 import { useAppStore } from "@/components/state-provider";
 import { cn } from "@/lib/utils";
 import { useResponsiveBreakpoint } from "@/hooks/use-responsive-breakpoint";
@@ -23,6 +24,10 @@ import type {
 
 export const errandButtonSize =
   "h-7 min-h-7 [@media(max-width:767px)]:h-12 [@media(max-width:767px)]:min-w-11 [@media(pointer:coarse)]:h-12 [@media(pointer:coarse)]:min-w-11";
+
+const detailScrollClass =
+  "min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 py-3 text-sm [overflow-wrap:anywhere]";
+const detailSafeArea = "pb-[max(0.75rem,env(safe-area-inset-bottom))]";
 
 export function ErrandStatus({ entry }: { entry: ErrandSummary }) {
   const { t } = useTranslation();
@@ -239,10 +244,7 @@ function ErrandDetailBody({
     <>
       <div
         ref={scrollRef}
-        className={cn(
-          "min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 py-3 text-sm [overflow-wrap:anywhere]",
-          !showFooter && "pb-[max(0.75rem,env(safe-area-inset-bottom))]",
-        )}
+        className={cn(detailScrollClass, !showFooter && detailSafeArea)}
         data-testid="errand-detail-scroll"
       >
         <div className="space-y-2">
@@ -284,6 +286,25 @@ function ErrandDetailMessage({
   retry: () => void;
 }) {
   const { t } = useTranslation();
+  if (kind === "loading") {
+    return (
+      <div className={cn(detailScrollClass, detailSafeArea)} data-testid="errand-detail-scroll">
+        <p role="status" className="sr-only">
+          {t("task:loading")}
+        </p>
+        <div aria-hidden="true" className="space-y-4">
+          <div className="space-y-2">
+            <Skeleton className="h-5 w-3/4 motion-reduce:animate-none" />
+            <Skeleton className="h-5 w-1/3 motion-reduce:animate-none" />
+          </div>
+          <div className="space-y-2">
+            <Skeleton className="h-5 w-1/4 motion-reduce:animate-none" />
+            <Skeleton className="h-16 w-full motion-reduce:animate-none" />
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (kind === "error") {
     return (
       <div className="space-y-2 p-3 text-sm">
@@ -297,7 +318,6 @@ function ErrandDetailMessage({
   return (
     <p role="status" className="p-3 text-sm">
       {kind === "reconnecting" && t("chat:continuationPhase_reconnecting")}
-      {kind === "loading" && t("task:loading")}
       {kind === "unavailable" && t("task:errandUnavailable")}
     </p>
   );
@@ -374,27 +394,37 @@ export function ErrandDetailSurface({
   useLayoutEffect(() => {
     if (readDenied) invalidateSummaries();
   }, [readDenied, invalidateSummaries]);
-  const body =
-    state.kind === "ready" && !denied ? (
-      <ErrandDetailBody
-        detail={state.detail}
-        output={output}
-        taskId={taskId}
-        refresh={() => {
-          refresh();
-          setRevision((value) => value + 1);
-        }}
-      />
-    ) : (
-      <ErrandDetailMessage
-        kind={denied ? "unavailable" : state.kind}
-        retry={() => setRevision((value) => value + 1)}
-      />
-    );
-  const heading = state.kind === "ready" && !denied && (
+  const detail = state.kind === "ready" && !denied ? state.detail : undefined;
+  const body = detail ? (
+    <ErrandDetailBody
+      detail={detail}
+      output={output}
+      taskId={taskId}
+      refresh={() => {
+        refresh();
+        setRevision((value) => value + 1);
+      }}
+    />
+  ) : (
+    <ErrandDetailMessage
+      kind={denied ? "unavailable" : state.kind}
+      retry={() => setRevision((value) => value + 1)}
+    />
+  );
+  const heading = (detail || (!denied && state.kind === "loading")) && (
     <div className="space-y-1 px-3 pb-2 [overflow-wrap:anywhere]">
-      <h3 className="line-clamp-2 text-sm font-semibold">{state.detail.brief.name}</h3>
-      <ErrandStatus entry={state.detail} />
+      {detail ? (
+        <>
+          <h3 className="line-clamp-2 text-sm font-semibold">{detail.brief.name}</h3>
+          <ErrandStatus entry={detail} />
+        </>
+      ) : (
+        <div aria-hidden="true" className="space-y-1">
+          <Skeleton className="h-5 w-2/3 motion-reduce:animate-none" />
+          <Skeleton className="h-4 w-1/2 motion-reduce:animate-none" />
+          <Skeleton className="h-4 w-1/3 motion-reduce:animate-none" />
+        </div>
+      )}
     </div>
   );
   if (isMobile) return <ErrandPhoneDetail heading={heading} body={body} close={close} />;

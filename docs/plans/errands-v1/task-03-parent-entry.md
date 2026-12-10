@@ -179,8 +179,6 @@ node scripts/validate-public-docs.mjs
 git diff --check
 ```
 
-The existing first-use detail uses a localized text placeholder during initial loading. The design calls for a skeleton, so this discrepancy is part of the 03a handoff to the parent.
-
 **03b review.** Independent Standards and Spec reviews covered `e8de1e291c..9cde31065d` on `feature/finish-errand-recove-szc`. The bounded fix clears the visible summary batch and aborts its in-flight request after a detail or output denial. A batch that denies the selected errand also clears its open report, retained page and cursor. The desktop pane moves focus to Close when recovery removes the focused detail control, so Escape still returns focus to Inspect. Chromium reproduced all three defects before the fix. The guarded tests also checked that Close and Back preserve the position of an entry midway through a scrollable parent transcript.
 
 The rebuilt web candidate passed 19 Vitest cases, typecheck, changed-file Oxlint, i18n checks, Chromium 8/8 at 1280 × 720 including the 767/768 px boundary case, and Pixel 5 3/3 at 393 × 727. The phone recovery checks retained the 34 px bottom inset and minimum 44 px action targets. Browser tests reused the backend binaries and scoped preflight from the original 03b run. The Go and live Codex ACP results above come from that original handoff. Review logs, screenshots and normal commit hook output are under `evidence/03b/review/` in the task workspace.
@@ -192,6 +190,20 @@ bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-browser.sh chro
 bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-browser.sh mobile-chrome --output ../../../evidence/03b/review/mobile-chrome
 node scripts/validate-public-docs.mjs
 python3 scripts/list-docs.py validate
+git diff --check
+```
+
+### 03b follow-up · Initial detail loading
+
+Closed the 03a loading discrepancy from `34e640491b`. The desktop side pane and phone detail share the existing `@kandev/ui` skeleton primitive. The loading layout uses the detail header and scroll region, with space for two rows of metadata. The translated `role="status"` remains available to assistive technology. Reconnect and access denial retain their own messages.
+
+Playwright held the first real detail request in Chromium at 1280 × 720 and on Pixel 5 at 393 × 727. Both cases reproduced the missing skeleton on the accepted base, then verified the skeleton disappears and the scroll region starts at the same position after release. Desktop checked the English loading status and first worker output. Phone checked the Portuguese loading status and the blocked report. Chromium also passed the existing reconnect and access-denial case. The three checks ran serially against a fresh production web bundle and the retained backend binaries using the scoped artifact preflight.
+
+Logs, screenshots and normal hook output are under `evidence/03b/loading-skeleton/` in the task workspace. Web typecheck, changed-file Oxlint, i18n checks and whitespace checks passed.
+
+```bash
+(cd apps/web && bash ../../../evidence/03b/verify-scope.sh pnpm run build:e2e)
+bash ../evidence/03b/verify-scope.sh bash -c 'cd apps/web && KANDEV_E2E_WS_ASSERT=1 pnpm exec playwright test --config ../../../evidence/03b/scoped-playwright.config.ts --project chromium --project mobile-chrome --workers=1 --retries=0 --output ../../../evidence/03b/loading-skeleton/final tests/chat/errands.spec.ts tests/chat/mobile-errands.spec.ts --grep "inspect paged errand output|inspect a blocked report|reauthorize the selected worker page"'
 git diff --check
 ```
 
