@@ -1,6 +1,6 @@
 ---
 created: 2026-11-26
-status: in_progress
+status: implemented
 requirements:
   - REQ-TASKS-ERRANDS-001
   - REQ-TASKS-ERRANDS-002
@@ -20,7 +20,7 @@ legacy_specs: []
 
 Deliver one parent-issued brief in the task's existing checkout, independently inspectable and cancellable, with one evidenced return to the exact originating session. The first contribution supports one qualified Codex ACP profile on Host Worktree. The parent integrates the four work orders onto one feature branch. See the [requirements](../../specs/tasks/requirements/errands.md), [design](../../specs/tasks/system-design/errands.md) and [ownership ADR](../../decisions/2026-11-26-independent-errand-runtime-owner.md).
 
-**Current gate (December 10).** The final review reproduced an oversized allocation on the authenticated agent output path. SQLite returned 8,193 bytes from a 1 MB canonical frame and allocated 1,000,012 bytes. Review also identified per-frame SQL lookups and two missing design commitments: the originating-session list tool and the outcome counters. Work order 04 tracks their integrated verification.
+**Delivery status.** All five local handoffs are integrated. The combined production source at `c542f47ab1` passed the two-store, desktop, phone and live Codex qualification, including original-session readback after restart. [Final verification and limitations](task-04-regression-and-scaling.md#final-combined-qualification)
 
 **Verified scope.** A parent started an errand in its dirty Host Worktree, received one report and continued editing. In a separate cancellation run the worker stopped while the parent and sibling kept writing. This qualifies the single-user Linux host and concrete Codex ACP profile described in the [Linux containment decision](../../decisions/2026-12-03-linux-errand-writer-containment.md). The [integrated verification results](task-04-regression-and-scaling.md#integrated-verification) cover recovery, database upgrades, desktop and phone interaction, and bounded history.
 
@@ -48,11 +48,11 @@ flowchart LR
 
 | Order | Slice | Tier | Public seam and verification gate | Status |
 | --- | --- | --- | --- | --- |
-| 1 | [Host Worktree](task-01-host-worktree.md) | T3 | Authenticated start/get/cancel, actual tool worker, dirty checkout/live sibling, isolated output/journals, once-only return. `TestErrandHostWorktree*` and schema conformance. | verified at `a686e440f7` |
+| 1 | [Host Worktree](task-01-host-worktree.md) | T3 | Authenticated start/get/cancel, actual tool worker, dirty checkout/live sibling, isolated output/journals, once-only return. `TestErrandHostWorktree*` and schema conformance. | runtime verified at `a686e440f7`, list at `442cb89d66` |
 | 03a | [First contributor interaction](task-03-parent-entry.md) | T2 | Inspect and cancel from the parent on desktop and phone. Show what a real report helped the parent decide. Capture this evidence for the final PR description. | verified at `40fb65455e` |
-| 02 | [Identity and recovery](task-02-recovery-and-return.md) | T3 | Restart real stores/services, stale allocation, missing-runtime stop, immutable A/B returns, queue barriers and receipts. `TestErrandRecovery*` / `TestErrandReturn*`. | verified at `e8de1e291c` |
+| 02 | [Identity and recovery](task-02-recovery-and-return.md) | T3 | Restart real stores/services, stale allocation, missing-runtime stop, immutable A/B returns, queue barriers and receipts. `TestErrandRecovery*` / `TestErrandReturn*`. | recovery verified at `e8de1e291c`, counters at `99732ea782` |
 | 03b | [Recovery states and accessibility](task-03-parent-entry.md) | T2 | Exercise return and reconnect states against the integrated backend and finish the desktop/phone acceptance cases. | verified at `45ccac2e25` |
-| 04 | [Regression and scaling](task-04-regression-and-scaling.md) | T2 | Integrated desktop/phone runs, adjacent lifecycle callers, SQLite/PostgreSQL upgrade, 0/1,000/10,000 fixed-page measurements. | browser, cleanup and idle fixes verified at `e24c68efc2`. Agent output source read in review. |
+| 04 | [Regression and scaling](task-04-regression-and-scaling.md) | T2 | Integrated desktop/phone runs, adjacent lifecycle callers, SQLite/PostgreSQL upgrade, 0/1,000/10,000 fixed-page measurements. | paging integrated at `c542f47ab1`. Combined qualification passed. |
 
 Work order 03 spans two handoffs. Record its first usable interaction before beginning recovery. Keep the work order open through its second handoff. After verification through 04, the parent hands over the integrated branch, SHA, checks, limitations and proposed PR text. All pull requests, including drafts, remain unopened. The original November 26 package is preserved at `68573ca360`; the delivery branch starts from canonical main `b581c31ac5`.
 
@@ -166,7 +166,7 @@ The test names/paths below are planned additions, not existing passing tests. De
 - [x] [Task 01: Host Worktree launch, report and stop](task-01-host-worktree.md)
 - [x] [Task 02: Identity, recovery and original-session return](task-02-recovery-and-return.md)
 - [x] [Task 03: Desktop and phone parent entry](task-03-parent-entry.md)
-- [ ] [Task 04: Regression, upgrades and bounded history](task-04-regression-and-scaling.md)
+- [x] [Task 04: Regression, upgrades and bounded history](task-04-regression-and-scaling.md)
 
 ## Risks and review decisions
 
@@ -183,3 +183,5 @@ The task owns its checkout. The errand owns its worker and report, and the share
 - 2026-12-03 — Child 01 at `41947b8ec3` passed journal/inventory checks. Its real ACP 2.12.1 writer-stop probe failed the process-group coverage assertion. The proposed Linux proof is pending review. All public Host Worktree acceptance evidence and downstream implementation gates remain open.
 
 - 2026-12-10 — Five local handoffs integrated in dependency order. The pinned real provider, both SQL stores and the desktop and phone suites passed on `e24c68efc2`. The [final work order](task-04-regression-and-scaling.md#integrated-verification) records the release evidence and the Docker harness limitation.
+
+- 2026-12-10 — Final runtime `c542f47ab1` passed the merged list, counters, paging, build, database, browser and live provider checks. The unchanged-source provider retry passed in 269.66 seconds. The frozen-binary PostgreSQL dump/restore harness requires Docker and was skipped.
