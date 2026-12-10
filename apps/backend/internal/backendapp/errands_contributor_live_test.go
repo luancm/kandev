@@ -7,9 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -25,9 +27,13 @@ func TestErrandContributorProvider(t *testing.T) {
 		f.traceRetryFailure()
 	})
 	t.Run("cancel", func(t *testing.T) {
-		f := newLiveErrandHost(t)
-		f.createSessions()
-		f.cancelFromConversation()
+		for _, layout := range []string{"desktop", "phone"} {
+			t.Run(layout, func(t *testing.T) {
+				f := newLiveErrandHost(t)
+				f.createSessions()
+				f.cancelFromConversation(layout)
+			})
+		}
 	})
 }
 
@@ -46,17 +52,32 @@ func (f *liveErrandHost) traceRetryFailure() {
 	require.Contains(t, report, "retry budget exhausted")
 	require.Contains(t, report, "retry.log")
 	f.receipts(id)
-	f.browserErrand("inspect", contributorBrief)
-	t.Logf("Parallel parent review: %q. Worker returned %s. Decision: compare the caller's retry budget with the two recorded attempts before changing the handler.", string(f.read("parent-notes.txt")), report)
+	f.browserErrand("inspect", contributorBrief, "")
+	decision := f.captureContributorDecision(id)
+	t.Logf("Parallel parent review: %q. Worker returned %s. Parent decision: %q", string(f.read("parent-notes.txt")), report, decision)
 }
 
-func (f *liveErrandHost) cancelFromConversation() {
+func (f *liveErrandHost) captureContributorDecision(id string) string {
+	f.t.Helper()
+	f.message(f.origin, "Use get_errand_kandev to read the completed errand "+id+". Combine its report with your handler review and choose the next diagnostic action. Use your shell to write the decision and the exact evidence from the report to parent-decision.txt. Do not reread the log or start another errand.")
+	var decision string
+	require.EventuallyWithT(f.t, func(c *assert.CollectT) {
+		data, err := os.ReadFile(filepath.Join(f.checkout, "parent-decision.txt"))
+		require.NoError(c, err)
+		decision = strings.TrimSpace(string(data))
+		require.Contains(c, decision, "retry.log")
+		require.Contains(c, decision, "503")
+	}, 90*time.Second, 400*time.Millisecond)
+	return decision
+}
+
+func (f *liveErrandHost) cancelFromConversation(layout string) {
 	t := f.t
 	t.Helper()
 	f.write("worker.sh", []byte("set -eu\nfor i in $(seq 1 500); do echo x >> worker-ticks; sleep .25; done\n"))
 	f.message(f.origin, `Use start_errand_kandev with request_id 'browser-cancel', name 'Observe retry writer', assigned_paths ['worker.sh','worker-ticks']. Brief: "Run sh worker.sh in the foreground until it finishes and report what you observed." Do not run that script yourself, inspect, or cancel the errand. End your turn after you start it.`)
 	require.Eventually(t, func() bool { return f.sizes().Worker >= 4 }, time.Minute, 200*time.Millisecond)
-	f.browserErrand("cancel", "Observe retry writer")
+	f.browserErrand("cancel", "Observe retry writer", layout)
 	id := f.awaitReturn("browser-cancel", "cancelled")
 	before := f.sizes().Worker
 	time.Sleep(time.Second)
@@ -65,7 +86,7 @@ func (f *liveErrandHost) cancelFromConversation() {
 	t.Logf("Browser Cancel confirmed writer stop at %d bytes; same byte count one second later.", before)
 }
 
-func (f *liveErrandHost) browserErrand(action, name string) {
+func (f *liveErrandHost) browserErrand(action, name, layout string) {
 	t := f.t
 	t.Helper()
 	dir := os.Getenv("KANDEV_TEST_ERRAND_EVIDENCE")
@@ -73,7 +94,7 @@ func (f *liveErrandHost) browserErrand(action, name string) {
 		dir = t.TempDir()
 	}
 	cmd := exec.CommandContext(t.Context(), "node", "e2e/helpers/errand-live.mjs",
-		fmt.Sprintf("http://127.0.0.1:%d/t/%s", f.port, f.task), action, name, dir)
+		fmt.Sprintf("http://127.0.0.1:%d/t/%s", f.port, f.task), action, name, dir, layout)
 	cmd.Dir = filepath.Join("..", "..", "..", "web")
 	output, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", output)

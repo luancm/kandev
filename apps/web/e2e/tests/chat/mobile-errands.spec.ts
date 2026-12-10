@@ -20,7 +20,7 @@ test("inspect errand pages and return to the same conversation on a phone", asyn
     await expect(detail.getByTestId("errand-detail-scroll")).toHaveCSS("overflow-y", "auto");
     await expect(detail.getByText(outputMarker, { exact: true })).toHaveCount(0);
     await detail.getByRole("button", { name: "Load more" }).tap();
-    await expect(detail).toContainText(outputMarker);
+    await expect(detail.getByText(outputMarker, { exact: true })).toBeInViewport();
     const cancel = detail.getByTestId("errand-cancel");
     expect((await cancel.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     const dimensions = await testPage.evaluate(() => ({

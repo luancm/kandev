@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { IconArrowLeft, IconX } from "@tabler/icons-react";
 import { Button } from "@kandev/ui/button";
@@ -27,7 +27,9 @@ export const errandButtonSize =
 export function ErrandStatus({ entry }: { entry: ErrandSummary }) {
   const { t } = useTranslation();
   const profile = useAppStore(
-    (state) => state.agentProfiles.items.find((item) => item.id === entry.profile_id)?.label,
+    (state) =>
+      state.agentProfiles.items.find((item) => item.id === entry.profile_id)?.label ||
+      entry.profile_id,
   );
   const states = {
     starting: () => t("task:errandState_starting"),
@@ -116,11 +118,19 @@ export function ErrandReportContent({ report }: { report: ErrandReport }) {
 function ErrandOutput({ taskId, id }: { taskId: string; id: string }) {
   const { t } = useTranslation();
   const { page, after, error, loading, load } = useErrandOutput(taskId, id);
+  const section = useRef<HTMLElement>(null);
+  const displayedCursor = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    if (page && after !== displayedCursor.current) {
+      displayedCursor.current = after;
+      section.current?.scrollIntoView({ block: "start" });
+    }
+  }, [page, after]);
   if (error === "unavailable") return <p role="status">{t("task:errandUnavailable")}</p>;
   const next = page?.next_cursor;
   const resetLabel = after ? t("task:errandFirstPage") : t("task:errandRefreshOutput");
   return (
-    <section className="space-y-2">
+    <section ref={section} className="space-y-2">
       <h4 className="font-medium">{t("task:errandOutput")}</h4>
       {loading && !page && <p role="status">{t("task:loading")}</p>}
       {error && <p role="alert">{t("task:errandOutputFailed")}</p>}

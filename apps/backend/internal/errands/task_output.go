@@ -150,7 +150,12 @@ func displayFrame(raw string) (string, string, error) {
 	switch frame.Type {
 	case streams.EventTypeMessageChunk, streams.EventTypeError:
 		return frame.Type, frame.Text, nil
-	case streams.EventTypeToolCall, streams.EventTypeToolUpdate, streams.EventTypePermissionRequest:
+	case streams.EventTypePermissionRequest:
+		if frame.PermissionTitle != "" {
+			return frame.Type, frame.PermissionTitle, nil
+		}
+		return frame.Type, frame.ActionType, nil
+	case streams.EventTypeToolCall, streams.EventTypeToolUpdate:
 		var b strings.Builder
 		b.WriteString(frame.ToolTitle)
 		if frame.ToolTitle == "" {
