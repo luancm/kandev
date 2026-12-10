@@ -1,7 +1,7 @@
 ---
 id: "04-regression-and-scaling"
 title: "Verify upgrades, ordinary paths and bounded history"
-status: implemented
+status: blocked
 wave: 5
 depends_on:
   - "02-recovery-and-return"
@@ -140,18 +140,31 @@ The table uses SQLite 3.51.1, PostgreSQL 16.16, and local Chromium. The SQL key 
 
 The fresh review used `15438ab6f86d7f6972f2e3c1c3247e50198855c3` and the same pinned upstream comparison. The mixed two-record page fixture interleaves visible escaped text and oversized control frames. Both stores returned 3, 3, and 2 sequence keys including lookahead, and each page displayed one item. The cursors advanced to the next visible item and exhausted the stream. Serialized pages used 182, 182, and 90 bytes in each store.
 
-This review identified open database-source and deletion gates. SQLite 3.51.1 returned an 8,193-byte slice but allocated 40,012 bytes for a 40,000-byte source and 1,000,012 bytes for a 1,000,000-byte source. The earlier SQL measurements establish the bytes transferred to Go. The review probe measures the additional engine-side materialization.
+At that revision, the database-source and deletion gates were open. SQLite 3.51.1 returned an 8,193-byte slice but allocated 40,012 bytes for a 40,000-byte source and 1,000,012 bytes for a 1,000,000-byte source. The earlier SQL measurements establish the bytes transferred to Go. The review probe measures the additional engine-side materialization.
 
-The two-store deletion probe admitted an Errand report and deleted the task before dispatch. The FIFO row disappeared, the managed receipt stayed accepted, and one Errand remained after restart and the cleanup fence. The cleanup predicate also omits exact terminal delivery evidence already recognized by wake reconciliation. Separately, an indexed active-attempt query is still needed for the once-per-second worker poll. The current query scanned retained attempts and took 16, 10,017, and 100,017 SQLite VM steps at 0, 1,000, and 10,000 completed Errands with no pending work.
+The two-store deletion probe admitted an Errand report and deleted the task before dispatch. The FIFO row disappeared, the managed receipt stayed accepted, and one Errand remained after restart and the cleanup fence. The cleanup predicate also omitted exact terminal delivery evidence already recognized by wake reconciliation. The once-per-second worker poll scanned retained attempts and took 16, 10,017, and 100,017 SQLite VM steps at 0, 1,000, and 10,000 completed Errands with no pending work.
 
 The accepted Linux ADR's current eligibility wording matches the final single-profile admission and placement-refusal results. Reproduction commands and logs for the three findings are in `../evidence/wo04/handoff.md`. The parent owns routing and integration.
 
 ### Integrated verification
 
-Commit `e24c68efc2e7d19ce4d41496f6efd5f5f2d83f39` resolved the three findings above. SQLite's largest measured display-read allocation was 8,204 bytes for both 40 KB and 1 MB inputs. The task display projection stores 8 KiB chunks. PostgreSQL fetched 51 or 201 covering keys for 50- or 200-row pages, with zero heap fetches during lookahead. SQLite idle polling took 39, 43 and 43 VM steps at 0, 1,000 and 10,000 retained attempts. All four active launch and stop operations were discovered in order at each size.
+The clean runtime revision `e24c68efc2e7d19ce4d41496f6efd5f5f2d83f39` closes the three findings above. Review used the same fetched upstream pin `ba954d7853906ad8e395da93dc39542da7e4063d` and actual comparison merge base `1c95f0d8871a964ac44a1b148577cbb1c6cfc0a4`. No PR merge base is available.
 
-Actual archive, task deletion and session deletion on both stores distinguished an unattempted queue entry, exact terminal acceptance and an uncertain dispatch. A historical receipt whose FIFO row and final disposition are both missing keeps its history. SQLite and native PostgreSQL 16 passed populated migration, rollback, replay, race and store conformance. The production backend started and restarted on both databases. The separate frozen-binary PostgreSQL dump/restore harness requires Docker, which was unavailable.
+- SQLite 3.51.1 allocated at most 8,204 bytes per allocation for a stored display chunk from a 1,000,000-byte display. At each history size, the 50/200-row browser requests scan 51/201 sequence keys including lookahead, fetch 50/200 payload rows in the small-frame fixture, and transfer 1,050/4,200 text bytes. The PostgreSQL 16 key scan was index-only with zero heap fetches in the source probe. Lookahead transfers zero payload bytes. The mixed small page advances over non-displayable frames with 3/3/2 keys, one visible item per page and 182/182/90 serialized bytes.
+- On both stores, the upgrade restores two historical parent entries and `errand_count=2`, preserves the original ordinary session/prompt and unfinished worker and return, and replays without duplication. Direct task deletion, archive then deletion, and session then task deletion retire definitely unattempted returns, retain exact terminal acceptance, and preserve evidence for a wake with unconfirmed acceptance. Archive keeps history. SQLite's idle poll uses 39/43/43 VM steps at 0/1,000/10,000 attempts, and PostgreSQL uses the partial indexes at scale.
+- The production backend and dependent fixtures rebuilt. The unchanged agentctl and 6 GiB/two-Rayon-thread web build were reused. First boot and restart passed on both stores. Single-worker Chromium passed 23/23 and mobile Chrome passed 9/9 with the same artifacts, including ordinary Send Now, transient retry and resilient delivery. The browser received 4,045/15,998 bytes at limits 50/200 for all six scale cases, hydrated 50/200 rows, and rendered 1,050/4,200 text bytes. Hydration took 1.8–5.1 ms across the six cases. The visible parent summary batch held 1–11 records and used 121–1,380 bytes.
+- The ordinary repository comparison ran again on this runtime revision and the pinned merge base. Both stores matched at 2/2/1 statements and 1,018/1,687/351 serialized bytes for tabs, summary observations and task detail. The payload hashes and query plans also matched. The earlier full SQLite boot comparison recorded 73 statements and 7,145 bytes on each ref.
+- Codex ACP 2.12.1, CLI 0.172.0 and `gpt-6.1-sol` passed again in 283.61 seconds on the qualified Linux x86-64 host with cgroup v2. At stop and two seconds later, the worker stayed at 154 bytes while parent/sibling advanced from 128/314 to 144/330. The original report and admission IDs survived restart. A host without protected writer placement refused before allocation and still admitted an ordinary session. The accepted Linux ADR and public eligibility wording match those results.
 
-Strict Chromium passed 23/23 and mobile Chrome passed 9/9, including ordinary Send Now, transient retry and durable delivery. Across six history cases, 50 and 200 rows used 4,045 and 15,998 HTTP response bytes respectively. The equivalent zero-errand SQLite boot used 73 statements and serialized 7,145 bytes on each compared revision.
+The cumulative review remains blocked. The separate originating-agent output query still materializes its canonical source frame within SQLite while it holds the writer. On vendored 3.51.1, reading 8,193 bytes from a 1,000,000-byte frame allocated 1,000,012 bytes. The task and agent pagination paths also issue individual payload reads per frame. The planned originating-session list tool and outcome counters are absent. These findings are routed to the parent for disposition. The Docker-dependent frozen PostgreSQL dump/restore check remains unavailable here. The native PostgreSQL upgrade, restart and MVCC checks passed.
 
-On the integrated binary, Codex ACP 2.12.1 with CLI 0.172.0 and `gpt-6.1-sol` passed the real dirty-worktree test. Two seconds after cancellation the worker still had 154 bytes, while the parent advanced from 128 to 144 and the sibling from 314 to 330. Both original canonical report and admission identities survived restart. The placement control rejected the unsupported worker before allocation and admitted an ordinary session.
+From the WO04 workspace at the verified runtime revision, the task-local reproduction commands are:
+
+```bash
+bash ../evidence/wo04/verify-scope bash ../evidence/wo04/run-reopen-store-gates
+bash ../evidence/wo04/verify-scope bash ../evidence/wo04/run-reopen-final-local
+WO04_REUSE_BUILT_ARTIFACTS=1 bash ../evidence/wo04/verify-scope bash ../evidence/wo04/run-reopen-artifacts
+bash ../evidence/wo04/verify-scope bash ../evidence/wo04/review-agent-frame-source
+```
+
+The scripts use the shared verification lock and an isolated resource cap. Logs, exact invoked commands and build digests are recorded in `../evidence/wo04/handoff.md`.
