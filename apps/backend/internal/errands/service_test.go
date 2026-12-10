@@ -15,6 +15,7 @@ type heldErrandLaunch struct {
 	work     chan errands.Work
 	resume   chan struct{}
 	prompt   chan struct{}
+	reject   error
 	boundary errands.Boundary
 	last     errands.Work
 }
@@ -28,7 +29,7 @@ func (h *heldErrandLaunch) AllocateErrand(ctx context.Context, w errands.Work) (
 	}
 	select {
 	case <-h.resume:
-		return h.boundary, nil
+		return h.boundary, h.reject
 	case <-ctx.Done():
 		return errands.Boundary{}, ctx.Err()
 	}
@@ -81,5 +82,44 @@ func TestErrandHostWorktree(t *testing.T) {
 			t.Fatal("late launch admitted a prompt")
 		default:
 		}
+	})
+}
+
+func TestErrandCancelBeforeAllocationCall(t *testing.T) {
+	withDatabases(t, func(t *testing.T, f *fixture) {
+		if f.pool.Writer().DriverName() != "sqlite3" {
+			t.Skip("SQLite trigger controls the interleaving")
+		}
+		ctx := t.Context()
+		a, _, err := f.store.Reserve(ctx, f.origin, f.brief, f.profile)
+		require.NoError(t, err)
+		_, err = f.pool.Writer().Exec(`CREATE TRIGGER cancel_claimed AFTER UPDATE OF phase ON errand_attempts WHEN NEW.phase='allocating' BEGIN UPDATE errands SET state='stopping',intent='cancelled',report='{"outcome":"cancelled","summary":"Cancelled"}' WHERE id=NEW.errand_id; END`)
+		require.NoError(t, err)
+		runtime := &heldErrandLaunch{work: make(chan errands.Work, 1)}
+		stop := f.store.StartWorkers(ctx, runtime, logger.Default())
+		t.Cleanup(func() { require.NoError(t, stop()) })
+		require.Eventually(t, func() bool {
+			d, err := f.store.Get(ctx, f.origin, a.ErrandID)
+			return err == nil && d.State == "cancelled" && d.Stop != nil && d.Stop.Class == "no_allocation"
+		}, 3*time.Second, 30*time.Millisecond)
+		require.Empty(t, runtime.work)
+		require.NoError(t, f.store.FenceTaskCleanup(ctx, f.origin.TaskID))
+	})
+}
+
+func TestErrandAllocationRefusedBeforeCreate(t *testing.T) {
+	withDatabases(t, func(t *testing.T, f *fixture) {
+		ctx := t.Context()
+		a, _, err := f.store.Reserve(ctx, f.origin, f.brief, f.profile)
+		require.NoError(t, err)
+		runtime := &heldErrandLaunch{work: make(chan errands.Work, 1), resume: make(chan struct{}), reject: errands.ErrNotAllocated}
+		close(runtime.resume)
+		stop := f.store.StartWorkers(ctx, runtime, logger.Default())
+		t.Cleanup(func() { require.NoError(t, stop()) })
+		require.Eventually(t, func() bool {
+			d, err := f.store.Get(ctx, f.origin, a.ErrandID)
+			return err == nil && d.State == "failed" && d.Stop != nil && d.Stop.Class == "no_allocation"
+		}, 3*time.Second, 30*time.Millisecond)
+		require.NoError(t, f.store.FenceTaskCleanup(ctx, f.origin.TaskID))
 	})
 }

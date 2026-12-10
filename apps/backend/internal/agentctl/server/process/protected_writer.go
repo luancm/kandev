@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kandev/kandev/internal/agentctl/acpcompat"
+	"github.com/kandev/kandev/internal/agentctl/server/adapter"
 	"github.com/kandev/kandev/internal/agentctl/server/workerdomain"
 	"github.com/kandev/kandev/internal/agentctl/types"
 )
@@ -105,4 +106,15 @@ func (m *Manager) protectedProfile() (workerdomain.CodexProfile, error) {
 		p.ReportURL = report.URL
 	}
 	return p, nil
+}
+
+// A pending provider interaction belongs to the worker allocation. Closing
+// admission cancels its response and drains the handler before writer teardown.
+func (m *Manager) handleErrandPermissionRequest(ctx context.Context, req *adapter.PermissionRequest) (*adapter.PermissionResponse, error) {
+	ctx, release, err := m.BeginOwnedOperation(ctx)
+	if err != nil {
+		return &adapter.PermissionResponse{Cancelled: true}, nil
+	}
+	defer release()
+	return m.handlePermissionRequest(ctx, req)
 }

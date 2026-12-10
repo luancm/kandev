@@ -1,6 +1,7 @@
 package errands_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/kandev/kandev/internal/agentctl/types/streams"
@@ -61,7 +62,8 @@ func TestErrandTurnWithoutReportRequiresStop(t *testing.T) {
 		require.NoError(t, f.store.BeginAllocation(ctx, a))
 		require.NoError(t, f.store.Bind(ctx, a, errands.Boundary{Manager: "fixture", Boot: "boot", SliceInvocation: "slice", ServiceInvocation: "service", Device: 1, DirectoryInode: 2, EventsInode: 3}))
 		require.NoError(t, f.store.Start(ctx, a))
-		event := outputEvent(a, 1, "finished")
+		require.NoError(t, f.store.RecordFrame(ctx, a, outputEvent(a, 1, strings.Repeat("x", 70<<10))))
+		event := outputEvent(a, 2, "finished")
 		event.Type = streams.EventTypeComplete
 		require.NoError(t, f.store.RecordFrame(ctx, a, event))
 		d, err := f.store.Get(ctx, f.origin, a.ErrandID)

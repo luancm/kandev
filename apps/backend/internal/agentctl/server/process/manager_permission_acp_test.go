@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -346,8 +347,9 @@ type permissionFlowAgent struct {
 	options                         []acpsdk.PermissionOption
 	responseReady                   chan struct{}
 
-	selectedMu sync.Mutex
-	selected   string
+	approvedEditPath string
+	selectedMu       sync.Mutex
+	selected         string
 }
 
 // The ACP server sends requests to this fake agent only through the methods
@@ -412,6 +414,13 @@ func (a *permissionFlowAgent) LoadSession(context.Context, acpsdk.LoadSessionReq
 
 func (a *permissionFlowAgent) Prompt(ctx context.Context, req acpsdk.PromptRequest) (acpsdk.PromptResponse, error) {
 	title := a.title
+	if a.approvedEditPath != "" {
+		data, err := os.ReadFile(a.approvedEditPath)
+		if err != nil {
+			return acpsdk.PromptResponse{}, err
+		}
+		title = fmt.Sprintf("%s (read %d existing bytes)", title, len(data))
+	}
 	kind := a.toolKind
 	notificationSessionID := req.SessionId
 	if a.notificationSessionID != "" {
@@ -487,6 +496,11 @@ func (a *permissionFlowAgent) Prompt(ctx context.Context, req acpsdk.PromptReque
 		a.selectedMu.Lock()
 		a.selected = string(response.Outcome.Selected.OptionId)
 		a.selectedMu.Unlock()
+	}
+	if a.selectedOption() == "allow-once" && a.approvedEditPath != "" {
+		if err := os.WriteFile(a.approvedEditPath, []byte("approved edit"), 0600); err != nil {
+			return acpsdk.PromptResponse{}, err
+		}
 	}
 	close(a.responseReady)
 
@@ -595,6 +609,11 @@ func newPermissionACPFlow(t *testing.T, test permissionACPCase) (*Manager, *perm
 	if test.authPolicy != nil && !nativeMCPInventoryKnown {
 		t.Fatal("Antigravity native MCP inventory was not available for the test workspace")
 	}
+	return connectPermissionPeer(t, test, manager, func() { _ = boundMCPServer.Close(context.Background()) })
+}
+
+func connectPermissionPeer(t *testing.T, test permissionACPCase, manager *Manager, closeRegistry func()) (*Manager, *permissionFlowAgent, func()) {
+	t.Helper()
 	if err := manager.buildAdapterConfig(); err != nil {
 		t.Fatalf("buildAdapterConfig: %v", err)
 	}
@@ -622,7 +641,7 @@ func newPermissionACPFlow(t *testing.T, test permissionACPCase) (*Manager, *perm
 
 	cleanup := func() {
 		_ = manager.adapter.Close()
-		_ = boundMCPServer.Close(context.Background())
+		closeRegistry()
 		_ = clientToAgentReader.Close()
 		_ = clientToAgentWriter.Close()
 		_ = agentToClientReader.Close()
@@ -790,4 +809,27 @@ func assertPromptEvents(t *testing.T, events []adapter.AgentEvent) {
 			t.Fatalf("prompt event types = %v, want %v", got, want)
 		}
 	}
+}
+
+// NewErrandPermissionFixture starts an in-memory ACP peer for the external
+// public-dispatch test. The requested edit can run only on an allow response.
+func NewErrandPermissionFixture(t *testing.T, attempt types.ErrandAttempt, path string) *Manager {
+	t.Helper()
+	cfg, err := (&config.Config{}).NewInstanceConfig(permissionACPPort, &config.InstanceOverrides{InstanceID: attempt.AttemptID, ErrandAttempt: &attempt, ScopedMCPRoutes: true, WorkDir: filepath.Dir(path), AgentType: "codex-acp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Protocol = agent.ProtocolACP
+	manager, peer, cleanup := connectPermissionPeer(t, permissionACPCase{toolName: "edit", title: "Replace protected.txt", toolKind: acpsdk.ToolKindEdit}, NewManager(cfg, newTestLogger(t)), func() {})
+	t.Cleanup(cleanup)
+	peer.approvedEditPath = path
+	report, err := cfg.ErrandReportServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = manager.adapter.NewSession(t.Context(), []types.McpServer{report}); err != nil {
+		t.Fatal(err)
+	}
+	drainAdapterUpdates(manager.adapter)
+	return manager
 }

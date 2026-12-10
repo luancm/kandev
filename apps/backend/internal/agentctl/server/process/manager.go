@@ -3299,7 +3299,11 @@ func (m *Manager) createAdapter() error {
 	}
 
 	// Set the permission handler
-	adpt.SetPermissionHandler(m.handlePermissionRequest)
+	if m.cfg.ErrandAttempt != nil || m.cfg.WriterAllocationToken != "" {
+		adpt.SetPermissionHandler(m.handleErrandPermissionRequest)
+	} else {
+		adpt.SetPermissionHandler(m.handlePermissionRequest)
+	}
 	if setter, ok := adpt.(adapter.UserInputRequestHandlerSetter); ok {
 		setter.SetUserInputRequestHandler(m.userInputRequestHandler)
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/kandev/kandev/internal/agentctl/types"
+	"github.com/kandev/kandev/internal/agentctl/types/deliverylimits"
 	"github.com/kandev/kandev/internal/agentctl/types/streams"
 )
 
@@ -59,7 +60,7 @@ func (s *Store) RecordFrame(ctx context.Context, a Attempt, event streams.AgentE
 		return err
 	}
 	frame := string(data)
-	if len(frame) > 64<<10 {
+	if int64(len(frame)) > deliverylimits.MaxEventBytes {
 		return ErrConflict
 	}
 	return s.worker(ctx, a.ErrandID, a.ID, a.ExecutionID, a.Token, func(tx *sqlx.Tx, r record) error {

@@ -58,6 +58,8 @@ func TestErrandAuthenticatedDispatch(t *testing.T) {
 		require.Contains(t, string(call(worker, ws.ActionMCPCompleteErrand, report).Payload), ws.ErrorCodeForbidden)
 		report["submission_id"] = a.SubmissionID
 		require.Contains(t, string(call(pctx, ws.ActionMCPCompleteErrand, report).Payload), ws.ErrorCodeForbidden)
+		require.NotContains(t, string(call(worker, ws.ActionMCPCompleteErrand, report).Payload), `"recorded":true`)
+		report["report"] = types.ErrandReport{Outcome: "succeeded", Summary: "fixture", Evidence: []string{"fixture write"}}
 		require.Contains(t, string(call(worker, ws.ActionMCPCompleteErrand, report).Payload), `"recorded":true`)
 		got = call(pctx, ws.ActionMCPCancelErrand, req)
 		require.Contains(t, string(got.Payload), "stopping")
