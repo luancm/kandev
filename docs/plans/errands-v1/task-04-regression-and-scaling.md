@@ -56,6 +56,7 @@ Collect the baseline and candidate measurements with feature-local Go fixtures a
 
 ```bash
 (cd apps/backend && go test -trimpath -race ./internal/errands/... ./internal/agent/runtime/... ./internal/orchestrator/... ./internal/office/service ./internal/backendapp ./internal/task/service ./internal/task/repository/sqlite -count=1)
+(cd apps/backend && KANDEV_ERRAND_LIVE_AGENT=codex-acp go test -trimpath -race ./internal/backendapp -run '^TestErrandHostWorktreeProvider$' -count=1 -v)
 (cd apps/backend && go run -trimpath ./cmd/sqlguard ./internal)
 (cd apps/backend && go test -trimpath -race ./internal/persistence/storeconformance -count=1)
 (cd apps/backend && KANDEV_TEST_POSTGRES_DSN="${KANDEV_TEST_POSTGRES_DSN:?set an isolated PostgreSQL test DSN}" go test -trimpath -race ./internal/errands/... ./internal/persistence/storeconformance -count=1)
@@ -67,7 +68,7 @@ python3 scripts/lint-spec-files.py --all
 git diff --check
 ```
 
-Before invoking the commands, fetch canonical `upstream/main`, pin the immutable comparison SHA and record the exact fixture commands and both SHAs in Results. Repeat qualification for the single profile proved by Task 01. The existing `transient-retry` and `resilient-output-delivery` specs cover ordinary prompt/recovery regressions. Extend them for distinct failures exposed by the shared owner changes.
+Before invoking the commands, fetch canonical `upstream/main`, pin the immutable comparison SHA and record the exact fixture commands and both SHAs in Results. Repeat the [01 Linux qualification](task-01-host-worktree.md#linux-qualification) on the integrated head with the same host capabilities and concrete profile. Record the scoped stop receipt, ongoing parent/sibling writes and the profile's admission result on a fixture without protected worker placement. The existing `transient-retry` and `resilient-output-delivery` specs cover ordinary prompt/recovery regressions. Extend them for distinct failures exposed by the shared owner changes.
 
 `pnpm e2e:run` builds the integrated production/backend/mock assets once; the phone run reuses them only while source is unchanged. Run `pnpm install --frozen-lockfile` from `apps/` first if dependencies are absent. If retention changes, locate and run `agent_delivery_retention_postgres_binary_harness_test.go`'s exact workload prerequisites and command with the disposable PostgreSQL DSN, and record results. Release upgrade scripts under `scripts/upgrade/` are GitHub Actions/main-only; local conformance tests provide the required task evidence without faking those guards.
 

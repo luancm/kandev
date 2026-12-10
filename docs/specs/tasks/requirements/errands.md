@@ -30,7 +30,7 @@ This is a draft design package for review. Implementation begins with the [Host 
 
 - **AC-TASKS-ERRANDS-001.1:** An authenticated, eligible task agent shall start an errand using a brief and retry identity, receive a durable errand ID without waiting for worker execution, and retain the ability to continue its own turn. The response shall identify the requested and resolved profile, or show resolution as pending.
 - **AC-TASKS-ERRANDS-001.2:** An identical retry from the same originating session shall return the original errand ID; reuse of that identity with a changed brief or profile shall fail without another execution. The worker shall receive the brief, assigned paths, and repository instructions in fresh context, rather than the parent's conversation history.
-- **AC-TASKS-ERRANDS-001.3:** V1 shall admit qualified Host Worktree attachments only. An unsupported executor, incompatible profile, missing or changing checkout, or inactive task shall fail visibly without provisioning a replacement checkout or silently selecting another profile. An explicitly selected profile takes precedence; otherwise use the parent's compatible profile and expose the concrete selection.
+- **AC-TASKS-ERRANDS-001.3:** V1 shall admit qualified Host Worktree attachments only. An unsupported executor, incompatible profile, missing or changing checkout, or inactive task shall fail visibly without provisioning a replacement checkout or silently selecting another profile. A host that cannot account for all writers available to the selected profile shall report that profile unavailable before starting its worker. An explicitly selected profile takes precedence. Otherwise use the parent's compatible profile and expose the concrete selection.
 
 ### REQ-TASKS-ERRANDS-002: Shared checkout with independent work
 
@@ -60,7 +60,7 @@ This is a draft design package for review. Implementation begins with the [Host 
 
 **Intent:** let a user stop delegated work without sacrificing shared edits or other agents.
 
-- **AC-TASKS-ERRANDS-005.1:** Repeated cancellation shall be idempotent. Cancellation before allocation shall prevent execution; cancellation after allocation shall show stopping until the exact worker and its owned subprocess writers are confirmed stopped. A missing runtime lookup, a closed stream, or a completed provider turn alone shall leave stop unconfirmed.
+- **AC-TASKS-ERRANDS-005.1:** Repeated cancellation shall be idempotent. Cancellation before allocation shall prevent execution. After allocation, show stopping while the exact worker and all programs that write on its behalf are being stopped. If any writer is unaccounted for, show stop unconfirmed and retain the checkout attachment. A missing runtime lookup, closed stream, or completed provider turn alone shall leave stop unconfirmed. A confirmed cancellation shall leave the parent and siblings able to keep writing.
 - **AC-TASKS-ERRANDS-005.2:** Completion and cancellation shall select one durable outcome. A winning cancellation shall prevent a later successful completion; an already committed terminal result shall remain unchanged. Partial edits and known touched paths shall remain inspectable, and the UI shall explain that edits may remain.
 - **AC-TASKS-ERRANDS-005.3:** Backend restart or transport detach shall reconcile the original worker identity, persisted output, and pending return. It shall never repeat an uncertain edit automatically. Unknown predecessors shall stay unresolved until evidence establishes their state; the user shall see a recovery or stop-unconfirmed reason.
 
@@ -72,6 +72,8 @@ This is a draft design package for review. Implementation begins with the [Host 
 - **AC-TASKS-ERRANDS-006.2:** Both surfaces shall provide reachable inspect, load-more/retry, and cancel controls. They shall distinguish starting, running, stopping, stop unconfirmed, success, blocked, failure, and cancelled, as well as pending and unavailable return. Loading, empty output, reconnect, and access-denied states shall be explicit.
 - **AC-TASKS-ERRANDS-006.3:** Phone detail shall use a full-height surface with Back, one output scroll region, safe-area clearance, no document horizontal overflow, and touch targets at least 44 px. Desktop shall retain the surrounding conversation while detail is open. Keyboard focus shall return to the entry on close, and copy shall use supported translations and non-color state cues.
 
+- **AC-TASKS-ERRANDS-006.4:** On hover or keyboard focus, an agent-authored task reference shall show the referenced task’s positive errand count beside its session count. Count each retained errand started by that task once across its sessions and execution states. Omit the badge when the count is zero or unavailable. On touch, one tap opens the task, where the same count is available.
+
 ### REQ-TASKS-ERRANDS-007: Authority and bounded history
 
 **Intent:** keep delegation scoped and keep ordinary tasks inexpensive.
@@ -82,7 +84,7 @@ This is a draft design package for review. Implementation begins with the [Host 
 
 ## Out of scope
 
-Manual launch, interactive worker follow-ups, nested delegation, isolated private patches, automatic commits or PRs, promotion to subtasks, other executor types, and an executor-agnostic kill guarantee. V1 uses the runtime's qualified process containment; an escaped or otherwise unaccounted writer cannot be called confirmed stopped. Qualification evidence, rather than a provider name alone, determines which Host Worktree profiles are offered.
+Manual launch, interactive worker follow-ups, nested delegation, isolated private patches, automatic commits or PRs, promotion to subtasks, other executor types, and an executor-agnostic kill guarantee. The single-user Host Worktree profile trusts other same-account sessions to leave the worker service alone. V1 uses the runtime's qualified process containment; an escaped or otherwise unaccounted writer cannot be called confirmed stopped. Qualification evidence, rather than a provider name alone, determines which Host Worktree profiles are offered.
 
 ## Implementation Plans
 

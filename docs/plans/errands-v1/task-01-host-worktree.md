@@ -1,7 +1,7 @@
 ---
 id: "01-host-worktree"
 title: "Prove Host Worktree launch, report and worker-only stop"
-status: pending
+status: blocked
 wave: 1
 depends_on: []
 plan: "plan.md"
@@ -33,7 +33,7 @@ system_design:
 
 ## Summary
 
-Prove the independent owner through authenticated start/get/cancel with real SQL and an actual tool-running Host Worktree worker. This is the design feasibility gate: leave the parent and sibling usable in their existing dirty checkout and report actual evidence before proceeding to Task 02.
+Prove the independent owner through authenticated start/get/cancel with real SQL and an actual tool-running Host Worktree worker. The first Linux probe at `41947b8ec3` found a writer outside the bridge process group. This work order owns the containment qualification and the full public proof. 03a follows acceptance and integration of 01.
 
 ## In scope
 
@@ -52,13 +52,20 @@ Full restart/delivery fault matrix, polished UI, additional executors, performan
 
 1. `TestErrandHostWorktree` starts a worker from an authenticated real parent with pre-existing dirty/untracked files and a live sibling, observes the assigned edit/output, and receives exactly one evidenced report in the initiating session. Hold readiness: start must return an inspectable/cancellable ID before readiness; retry a lost response without another editor. Foreign/sibling authority is rejected; a permission blocker returns partial evidence without its protected action. `TestErrandHostWorktreeProvider` repeats edit/report/stop with a concrete Codex ACP profile; mock-only evidence does not pass this gate.
 2. `TestErrandOutputIsolation` and `TestErrandJournalOwner` prove zero new worker `task_sessions`, zero ordinary worker tool/text projections, summary rebuilds and tab updates, and distinct launch/journal/cursor/submission identities for two workers on the same environment. The errand adapter must pass real durable SQL admission without a fabricated task session.
-3. A second worker and its background writer stop during editing before cancelled is reported. Parent/sibling writers keep progressing and dirty files remain byte-preserved except assigned edits; missing-runtime/turn-end alone remains unconfirmed. A barrier around allocation races cancel/archive/generation change and proves no late prompt or environment release with an unresolved worker.
+3. Cancel a second worker during an edit. Confirm its background writer belongs to the attempt's cgroup even when its process group differs from the bridge's. A durable stop receipt for the empty, fenced subtree precedes terminal cancellation and checkout release. Parent and sibling writers outside that subtree keep progressing, and unrelated dirty bytes survive. Race allocation against cancel, archive and generation change. An unresolved writer keeps the attachment and prevents a late prompt.
+
+## Linux qualification
+
+1. **Establish the host capability.** Use a disposable Linux Host Worktree installation, real SQL, the candidate standalone agentctl and the concrete Codex ACP profile. Qualify a dedicated systemd worker service in a retained per-attempt cgroup v2 slice. Verify placement from birth, service-only stop, recursive population observation and closure of worker admission. Record which control files and service-management endpoints the worker's effective sandbox permits, and how each enabled writing tool enters the domain. Capture the host, kernel, profile, sandbox and tool configuration. In `TestErrandHostWorktree`, use unavailable service placement, worker access to service management and an unaccounted external tool as admission cases. Each must return a visible failure with zero worker starts. The disposable service probe succeeded while the operator's shared service reported `Delegate=no`.
+2. **Prove the lifecycle boundary.** In `TestErrandAttemptContainment`, cover a cancel during allocation, a repeated stop after an acknowledgment is lost, and a stale or foreign allocation token. Inject missing or replaced handle evidence and a stop timeout. Check that the successor stays live and an uncertain stop retains its attachment. Adapt the child branch's standalone test to assert that the legacy group descriptor leaves the observed writer unconfirmed. Keep the failed observation at `41947b8ec3` in Results. The public provider test supplies positive evidence against the [Linux stop contract](../../specs/tasks/system-design/errands.md#linux-host-worktree-stop-proof).
+3. **Prove the public outcome.** Use ordinary worker tools to edit an assigned file and return one report. On the separate cancellation run, watch a real background writer make progress before Cancel. Record membership of the writer, continued writes by the parent and sibling across cancellation, the final writer byte count and the exact durable stop receipt. Compare the unrelated tracked and untracked bytes against their original contents. Record one canonical report and admission receipt at the initiating session for the successful attempt, plus the zero worker-session and ordinary-projection counts. Missing host capability, provider credentials or real SQL leaves the gate blocked.
 
 ## Verification
 
 Run a narrow named case per red/green step without race. At the completed slice, run the following from repo root; PostgreSQL must use a disposable test database, and absence of that prerequisite is a pending gate, not a pass.
 
 ```bash
+(cd apps/backend && go test -trimpath -race ./internal/agentctl/server/instance -run '^TestErrandAttemptContainment$' -count=1 -v)
 (cd apps/backend && go test -trimpath -race ./internal/backendapp ./internal/errands/... -run 'TestErrand(HostWorktree|OutputIsolation|JournalOwner|AttachmentFence|Authorization)' -count=1)
 (cd apps/backend && KANDEV_ERRAND_LIVE_AGENT=codex-acp go test -trimpath -race ./internal/backendapp -run '^TestErrandHostWorktreeProvider$' -count=1 -v)
 (cd apps/backend && go test -trimpath -race ./internal/agent/runtime/lifecycle ./internal/orchestrator/executor ./internal/orchestrator/messagequeue -run 'Test.*(Errand|RunSession|RunOwner|ManagedInput|WorkspaceReuse)' -count=1)
@@ -79,11 +86,12 @@ The live-provider command opts into actual model/tool use on disposable fixtures
 - `apps/backend/internal/agent/runtime/{facade.go,lifecycle/types.go,lifecycle/manager_launch.go,lifecycle/execution_store.go,lifecycle/events.go,lifecycle/run_owner_persistence.go,lifecycle/durable_delivery_stream.go,lifecycle/manager_interaction.go}`.
 - `apps/backend/internal/orchestrator/executor/{executor_environment_reuse.go,executor_execute.go}`, task cleanup/ownership-transfer service and owner-specific lifecycle routing.
 - `apps/backend/internal/orchestrator/messagequeue/{managed_inputs.go,managed_inputs_sqlite.go,managed_inputs_memory.go}` and internal return adapter.
-- `apps/backend/internal/persistence/{requiredstores,storeconformance}`, `apps/backend/cmd/mock-agent/`, agentctl exact-stop seam only if required for evidence.
+- `apps/backend/internal/persistence/{requiredstores,storeconformance}`, `apps/backend/cmd/mock-agent/`.
+- `apps/backend/internal/agentctl/server/{instance,process}/`, the authenticated delivery descriptor and `apps/backend/internal/agent/runtime/lifecycle/executor_standalone.go` for attempt-scoped placement, stop and receipt acknowledgment.
 
 ## Dependencies and inputs
 
-None. Read the paired design sections Current-source reconciliation through Parent return, the proposed ADR, backend/scoped agentctl instructions, lifecycle evidence checklist, and existing Office/environment reuse tests. Re-fetch canonical upstream and record current HEAD/base before editing; revalidate changed contracts if it moved. Never read a prototype implementation as a source to copy.
+None. Read the paired design sections Current-source reconciliation through Parent return, the Linux containment ADR, backend/scoped agentctl instructions, lifecycle evidence checklist, and existing Office/environment reuse tests. Re-fetch canonical upstream and record current HEAD/base before editing; revalidate changed contracts if it moved. Never read a prototype implementation as a source to copy.
 
 ## Risks
 

@@ -20,7 +20,7 @@ owners:
 
 The task system owns errand identity, shared-checkout participation, and the return to the originating conversation. Runtime owns process execution; workspaces own repository identity; Office supplies a launch precedent. The [proposed ADR](../../../decisions/2026-11-26-independent-errand-runtime-owner.md) compares independent ownership with ordinary and typed task sessions.
 
-This design was traced against canonical `kdlbs/kandev` main at `da5492db9ae2e24188a3cc4583cb721c5ce322b8` on 2026-11-26. Existing code symbols below are evidence; new errand paths and interfaces are proposals. No implementation or feasibility experiment has run. [Task 01](../../../plans/errands-v1/task-01-host-worktree.md) is the mandatory proof before later slices.
+The source trace below uses canonical `kdlbs/kandev` main at `da5492db9ae2e24188a3cc4583cb721c5ce322b8`. The December 3 feasibility probe at `41947b8ec3` demonstrated separate journal keys and found a gap in Linux writer-stop evidence. The public Host Worktree path still requires [Task 01 qualification](../../../plans/errands-v1/task-01-host-worktree.md#linux-qualification).
 
 ## Requirement mapping
 
@@ -122,6 +122,16 @@ Use exact standalone instance shutdown and the runtime's contained process/job t
 
 Do not use task archive, environment stop, shared standalone-daemon shutdown, Office recovery teardown, or detach-only reasons to stop an errand. A missing instance, provider turn end, journal EOF, or disconnected agentctl is not proof. Linux process-group evidence can supplement recovered proof under the [existing ADR](../../../decisions/2026-11-02-agent-process-group-termination-proof.md); unsupported or escaped writers leave stop unconfirmed. Do not widen that ADR's containment guarantee. Partial edits remain in place.
 
+### Linux Host Worktree stop proof
+
+For the first Codex ACP profile, the [single-user Linux stop contract](../../../decisions/2026-12-03-linux-errand-writer-containment.md) binds a private cgroup v2 domain to one attempt. Agentctl verifies the host can create a protected service and slice and that it can account for every enabled checkout-writing tool. Recheck both before allocation. Reserve the existing attachment and allocation token. Start a unique slice, retain its directory and events handles, then start the provider as the payload of a dedicated service in that slice. Bind the service and slice invocation identities to the allocation. Every writer the manager starts for the attempt uses the same boundary. The worker receives neither management handles nor authority to change membership or dispatch checkout writes outside the domain.
+
+Codex shell, patch and terminal input run inside the worker service. Before ACP initialization, bind the attempt to a receiver that denies host filesystem and terminal operations. Seal the provider configuration and expose only the data-only completion tool. Verify the pinned profile, receiver and completion principal before prompt admission.
+
+Errands call the shared runtime stop operation with the bound owner, execution and allocation token. Same-account peers are trusted to leave the service alone. Close placement and prompt admission, settle in-flight allocations, then stop the bound service and keep its slice active for observation. While admission is fenced, read `populated=0` on the retained object. Return a typed receipt binding the proof class, attempt, token, execution, agentctl incarnation, host boot identity and cgroup object identity to that observation. Keep the handle and receipt available for idempotent replay until the backend commits the proof to `errand_attempts` and acknowledges release.
+
+After backend restart, use the committed receipt or reconnect to the same manager incarnation and retained handle. A recreated pathname, recycled object number, missing handle or incomplete writer coverage leaves `stop_unconfirmed`. Keep the attachment and block checkout release. A stale cancellation cannot act on a successor's domain. The existing closed-admission proof still settles an attempt that never allocated.
+
 ## Parent return
 
 Terminal transition writes an immutable payload, its digest, and a single outbox identity `errand:<id>:result:v1`. Capture the target task/session/incarnation, host-minted input ID and stable parent transcript message ID in that row. Payloads contain outcome, evidence and uncertainty, not raw transcripts. Delivery status is independent of execution: `pending`, `queued`, `accepted`, `unavailable`, or `uncertain`, with a stable reason and receipt ID. `accepted` means provider prompt acceptance, not parent reasoning completion.
@@ -168,6 +178,8 @@ Lists use `(parent_session_id, incarnation, created_at, id)` keyset pagination. 
 Parent hydration resolves only visible `errand_ref` IDs in a bounded batch; it never joins full transcripts or all finished errands. Do not make task status, tabs, boot payload, or summary rebuilds call errand history. Keep a fixed-size page cache, evict on parent change/access loss, and reconcile owner revision on reconnect. Completed history is loaded explicitly. The performance gate records browser bytes/hydration and server rows materialized separately at 0, 1,000, and 10,000 completed errands.
 
 ## Desktop and phone
+
+For agent-authored task links, carry an optional positive errand total in the authorized task overview. Maintain the total as part of errand admission and removal. Replays, attempts and state changes do not increment it. Preserve the zero-errand payload and query budget. `ReferenceBadges` reads the target’s loaded overview through `useTaskReferenceDetails` and pluralizes the label with i18next. Opening a preview requires no request, subscription or history scan. Touch navigation exposes the total in the destination task details. [Agent task reference design](../../ui/system-design/agent-task-references.md)
 
 Use the existing restrained workbench, `@kandev/ui` primitives, chat renderer and shared domain hooks. The entry shows name, effective profile, text state, brief/summary excerpt and Inspect; cancellation is available in detail and in a visible active-entry action. There is no manual Start action. On desktop, open a read-only side detail surface alongside the parent's conversation; one transcript region scrolls under a fixed brief/status header.
 

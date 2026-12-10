@@ -20,6 +20,8 @@ legacy_specs: []
 
 Deliver one parent-issued brief in the task's existing checkout, independently inspectable and cancellable, with one evidenced return to the exact originating session. The first contribution supports one qualified Codex ACP profile on Host Worktree. The parent integrates the four work orders onto one feature branch. See the [requirements](../../specs/tasks/requirements/errands.md), [design](../../specs/tasks/system-design/errands.md) and [proposed ownership ADR](../../decisions/2026-11-26-independent-errand-runtime-owner.md).
 
+**Current gate (December 10).** The single-user MVP trusts same-account peers to leave the worker service alone. The shared runtime owns verified stop. A disposable worker service on this host contained the real Codex ACP bridge and its shell writer. Stopping that service emptied the same retained slice while the two outside shell controls kept writing. Order 01 resumes from `41947b8ec3` to qualify the configured tool set and exercise the public workflow with real sessions and durable records. 03a stays queued until 01 proves that Cancel empties that group while other sessions keep editing and the parent integrates the verified change. [Linux containment decision](../../decisions/2026-12-03-linux-errand-writer-containment.md) · [Qualification procedure](task-01-host-worktree.md#linux-qualification)
+
 **Done means:** a real Host Worktree worker uses tools in a dirty checkout, emits no ordinary session output, returns once, and stops its writers without stopping its parent/sibling; recovery, desktop/phone entry, populated database upgrades, and fixed-page history measurements then pass. **Not doing:** manual or nested launch, follow-up conversations, isolated patches, automatic commits/PRs, or other executors.
 
 | Decision | Status | Recommendation and reason |
@@ -44,7 +46,7 @@ flowchart LR
 
 | Order | Slice | Tier | Public seam and verification gate | Status |
 | --- | --- | --- | --- | --- |
-| 1 | [Host Worktree](task-01-host-worktree.md) | T3 | Authenticated start/get/cancel, actual tool worker, dirty checkout/live sibling, isolated output/journals, once-only return. `TestErrandHostWorktree*`; schema conformance. | pending |
+| 1 | [Host Worktree](task-01-host-worktree.md) | T3 | Authenticated start/get/cancel, actual tool worker, dirty checkout/live sibling, isolated output/journals, once-only return. `TestErrandHostWorktree*` and schema conformance. | blocked on Linux writer-stop proof |
 | 03a | [First contributor interaction](task-03-parent-entry.md) | T2 | Inspect and cancel from the parent on desktop and phone. Show what a real report helped the parent decide. Parent opens the draft PR on this evidence. | pending, depends on 01 proof |
 | 02 | [Identity and recovery](task-02-recovery-and-return.md) | T3 | Restart real stores/services, stale allocation, missing-runtime stop, immutable A/B returns, queue barriers and receipts. `TestErrandRecovery*` / `TestErrandReturn*`. | pending, depends on 03a handoff |
 | 03b | [Recovery states and accessibility](task-03-parent-entry.md) | T2 | Exercise return and reconnect states against the integrated backend and finish the desktop/phone acceptance cases. | pending, depends on 02 |
@@ -64,7 +66,7 @@ The exploration task `553c9e11-3093-40aa-96c0-d4b3440c6713` is product context. 
 
 Add `internal/errands` records/service, authenticated MCP entry, backend runtime/attachment composition, independent journal/inventory identity, durable errand output adapter, structured terminal report, immutable return, and exact-worker stop. Extract only the canonical attach resolver needed from `orchestrator/executor/executor_environment_reuse.go`; preserve `WorkspaceReuseRequired` and generation/cleanup fencing. Do not create a worker `TaskSession`, borrow the parent's execution ID, or reuse the shared environment as a journal key.
 
-The highest seam is authenticated public start/get/cancel with real SQL/runtime composition. Use a standalone mock worker for deterministic races, then require one concrete configured Codex ACP profile to perform the edit, return and exact-worker cancellation before unlocking Task 02. Record actual profile/model/bridge/platform and proof that background writers stop while parent/sibling writes continue; mock-only qualification cannot pass this gate. Hold readiness deliberately to verify start returns a usable ID, then inspect/cancel before readiness and retry a lost start response without launching two editors.
+Test authenticated public start/get/cancel with real SQL and the candidate runtime. First establish the protected Linux launch and stop boundary in the disposable fixture. Exercise allocation races deterministically, then run one real Codex ACP profile for the successful edit/report and a second attempt for mid-edit cancellation. Capture the typed stop receipt and continuing parent/sibling writes. Hold readiness to prove that start returns a usable ID and retry a lost start response without launching two editors. The first successor is 03a, after the parent verifies the complete gate and integrates the accepted commit.
 
 Prove zero worker session rows, ordinary projections and summary rebuilds, distinct journal identities and one original-session report. Stop if this needs session rows, environment teardown, unresolved writer-stop/launch ownership, or unavailable real-provider evidence.
 
@@ -86,7 +88,8 @@ Measure equivalent pinned-main and candidate fixtures and build the integrated p
 
 | Shape | Intended behavior | Evidence and fallback |
 | --- | --- | --- |
-| Host Worktree, one concrete Codex ACP profile, authenticated durable stream, exact-instance stop | Candidate v1 path | Task 01 requires deterministic race coverage and a live edit/report/stop. Task 04 repeats qualification of that profile on the integrated tree. |
+| Linux Host Worktree, one concrete Codex ACP profile, protected per-attempt cgroup v2, authenticated durable stream | Proposed v1 path | Task 01 proves scoped stop, edit and return. Task 04 repeats the same host/profile qualification on the integrated tree. |
+| Linux Host Worktree lacking protected per-attempt control or complete coverage of the profile's writers | Profile unavailable | Task 01 checks visible rejection before a worker starts. Loss of proof after allocation keeps the stop unconfirmed and the checkout attached. |
 | Host Worktree, compatible dynamic parent profile | Resolve once and pin concrete choice | Task 02 selector/retry tests; no fallback to a different provider on uncertain dispatch. |
 | Background-writing provider tools | Track work past foreground end, stop exact owned writers | Tasks 01/02 background-writer cases; unknown/escaped writers cannot yield cancelled. |
 | SSH, Local, Docker, Kubernetes, plugin/remote executor | Unsupported in v1 | Reject before allocation, no new checkout. |
@@ -136,6 +139,13 @@ Partial edits may remain
 [Retry stop]        (safe area)
 ```
 
+UI-03 · Agent task reference, desktop hover or keyboard focus (AC-TASKS-ERRANDS-006.4). On a phone, tap the reference once to see the count in the destination task details.
+
+```text
+Post-deploy log summary
+[In progress]  [1 session]  [2 errands]
+```
+
 Structural requirements: desktop preserves parent context; phone uses dynamic full viewport height, one output scroll owner, Back/focus restoration, safe-area clearance and 44 px actions. Illustrative spacing and copy are not pixel specifications. Starting/empty output uses a waiting placeholder; blocked shows evidence and decision without a reply box; failed page loads offer Retry; denied access clears data; terminal state removes cancel; pending/unavailable return remains distinct from worker outcome.
 
 ## Tests and E2E tests
@@ -170,4 +180,4 @@ Review the proposed owner/attachment split, service-owned non-mergeable returns,
 - 2026-11-26: fresh-context cold critic initially requested a concrete provider proof in Task 01 and an explicit once-only parent message/receipt boundary; both were added. Closure verdict: READY for design review. Runtime evidence remains pending.
 - 2026-11-26: the task-system index retains three broken links already absent at the exact upstream base (bounded-session-history requirement/design and external-id-idempotency-operations design); no introduced link is broken. These unrelated index issues were left in place.
 
-Implementation results: pending for every work order. Internal docs updated; public docs are scheduled with implemented behavior, not published as speculative support claims.
+- 2026-12-03 — Child 01 at `41947b8ec3` passed journal/inventory checks. Its real ACP 2.12.1 writer-stop probe failed the process-group coverage assertion. The proposed Linux proof is pending review. All public Host Worktree acceptance evidence and downstream implementation gates remain open.

@@ -106,6 +106,8 @@ Do not limit the lookup to legacy board arrays. Shared mention chips use
 `primary` and `ring` theme tokens for color and focus treatment.
 Do not fetch, mount `useTask`, subscribe to task rooms, or poll for previews.
 The snapshot is optional context, not an assertion that metadata is fresh.
+For tasks with errands, the badge row also consumes the optional count from
+the [Errands design](../../tasks/system-design/errands.md#desktop-and-phone).
 If metadata is absent, show localized guidance to open the task for details.
 
 The existing `TaskTitleHoverCard` demonstrates the timing and typography but
