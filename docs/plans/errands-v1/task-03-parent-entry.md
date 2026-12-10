@@ -1,7 +1,7 @@
 ---
 id: "03-parent-entry"
 title: "Inspect and cancel from desktop and phone parent entries"
-status: in_progress
+status: done
 wave: 2
 depends_on:
   - "01-host-worktree"
@@ -157,4 +157,28 @@ Append `/^trace$`, `/^cancel$/^desktop$` or `/^cancel$/^phone$` to the Go test f
 
 ### 03b · Recovery and accessibility
 
-Pending WO02 integration.
+Verified on `feature/finish-errand-recove-szc` from accepted parent integration `e8de1e291c382913391ed381fed7798d991545cf`. The branch contained the original plan `68573ca360`, sequencing `77f572ab9f`, the [03a first-contributor handoff](#03a--first-contributor-interaction) reviewed at `2e90081f89` and integrated at `40fb65455e`, and the [02 recovery handoff](task-02-recovery-and-return.md#results) reviewed through `5a2899ba69`. Reconnect and bounded output retry landed in `f2b7116847`. Recovery presentation and browser coverage landed in `fabec3a3f8`.
+
+**Recovery and authorization.** An authorized user reopened the selected output cursor after the real backend restarted. The browser discarded the displayed output while disconnected and fetched the same committed cursor after task authorization. A second restart with foreign errand scope returned the production API's 404 and cleared the detail and its actions. Go race checks passed user read/write authorization, sibling agent and foreign task denial, workspace cleanup denial, bounded page reads, retained attempt recovery, unavailable-origin retirement and uncertain dispatch. The live Codex ACP fixture passed in 64.19 seconds. It restarted the backend, preserved one original attempt, execution, submission and stream, and observed one report in both the online and reconnecting parent tabs. The provider receipt was `c44bdef9-bbbc-4a39-a97e-61a4800ae89d`.
+
+**Desktop and phone.** Chromium passed six cases in 53.0 seconds, including all three existing reference cases. Desktop at 1280 × 720 preserved the parent conversation, recovered from a failed second-page request, and kept the stop reason and Retry stop in view when worker output resumed. Keyboard focus entered the Close control and Escape returned it to Inspect. A fine pointer at 767 × 720 used the full-height view, and 768 × 720 used the side pane. Mobile Chrome passed three cases in 19.9 seconds on the 393 × 727 Pixel 5 viewport. The full-height detail had one scroll owner, no horizontal document overflow, 34 px of simulated bottom safe-area clearance, and action targets at least 44 CSS px. After the backend restarted, Retry stop and the original-worker verification reason stayed visible beside the retained output. Back restored focus. The integrated return worker retired a pending return for an obsolete origin, and the Portuguese view displayed the unavailable-return explanation, blocker, evidence, touched path and requested decision. The existing app-wide reload banner appeared after process restart while the errand details reauthorized in place.
+
+**Verification receipt.** Focused Vitest first reproduced four failures in cache/rescope behavior. Final Vitest passed 18 cases. Browser RED reproduced inactive desktop focus, the missing Portuguese return reason, and a stop reason outside the viewport after cursor resume. Typecheck, changed-file Oxlint, i18n checks for all six shipped translations and pseudo, production Vite, Go race checks, 63 public-doc validator tests, and whitespace checks passed. Screenshots, logs, the precise command wrappers, and normal commit hook output are under the task's `evidence/03b/` directory. The scope wrapper uses the shared `/tmp/kandev-errands-mvp-verify.lock`, a 6 GiB memory cap, zero swap and a two-CPU quota. The Vite baseline was terminated under the initial 4 GiB scope. The 6 GiB limit and two Rayon threads passed. The browser gate reused the scoped setup from 03a, with standard Playwright projects, one worker, WS accounting and artifact freshness checks.
+
+```bash
+(cd apps && pnpm install --frozen-lockfile)
+bash ../evidence/03b/verify-scope.sh bash -c 'set -e; make -C apps/backend build-kandev build-agentctl build-mock-agent; cd apps/web; pnpm run build:e2e'
+(cd apps/web && bash ../../../evidence/03b/verify-scope.sh pnpm run build:e2e)
+bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-web.sh
+bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-backend.sh
+bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-live.sh
+bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-browser.sh chromium
+bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-browser.sh mobile-chrome
+node --test scripts/validate-public-docs.test.mjs
+node scripts/validate-public-docs.mjs
+git diff --check
+```
+
+The existing first-use detail uses a localized text placeholder during initial loading. The design calls for a skeleton, so this discrepancy is part of the 03a handoff to the parent.
+
+Delivery is local. Parent integration and the separate scaling work order follow this handoff.
