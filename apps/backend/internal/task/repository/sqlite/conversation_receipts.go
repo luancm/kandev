@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/kandev/kandev/internal/db/dialect"
 	"github.com/kandev/kandev/internal/task/models"
+	"github.com/kandev/kandev/internal/task/repository/conversationtx"
 )
 
 func (r *Repository) beginConversationMutation(ctx context.Context, sessionID string) (*sqlx.Tx, int64, error) {
@@ -34,7 +34,7 @@ func (r *Repository) prepareConversationMutation(ctx context.Context, tx *sqlx.T
 	if err := lockSessionTurnWrites(ctx, tx, r.db.DriverName(), sessionID); err != nil {
 		return 0, err
 	}
-	return r.ensureConversationRevisionTx(ctx, tx, sessionID)
+	return conversationtx.LockRevision(ctx, tx, sessionID)
 }
 
 func (r *Repository) completePendingToolCallsForTurnTx(ctx context.Context, tx *sqlx.Tx, turnID string) (int64, error) {
@@ -60,127 +60,11 @@ func (r *Repository) completePendingToolCallsForTurnTx(ctx context.Context, tx *
 	return rows, nil
 }
 
-func (r *Repository) ensureConversationRevisionTx(ctx context.Context, tx *sqlx.Tx, sessionID string) (int64, error) {
-	result, err := tx.ExecContext(ctx, tx.Rebind(`
-		INSERT INTO conversation_session_revisions(session_id, revision)
-		SELECT ?, 0
-		WHERE EXISTS (SELECT 1 FROM task_sessions WHERE id = ?)
-		ON CONFLICT(session_id) DO NOTHING
-	`), sessionID, sessionID)
-	if err != nil {
-		return 0, fmt.Errorf("ensure conversation revision: %w", err)
-	}
-	if affected, err := result.RowsAffected(); err == nil && affected == 0 {
-		var exists int
-		if scanErr := tx.QueryRowxContext(ctx, tx.Rebind(`SELECT 1 FROM task_sessions WHERE id = ?`), sessionID).Scan(&exists); scanErr != nil {
-			if scanErr == sql.ErrNoRows {
-				return 0, fmt.Errorf("task session %s not found", sessionID)
-			}
-			return 0, scanErr
-		}
-	}
-	query := `SELECT revision FROM conversation_session_revisions WHERE session_id = ?`
-	if dialect.IsPostgres(r.db.DriverName()) {
-		query += forUpdateClause
-	}
-	var revision int64
-	if err := tx.QueryRowxContext(ctx, tx.Rebind(query), sessionID).Scan(&revision); err != nil {
-		return 0, fmt.Errorf("read base conversation revision: %w", err)
-	}
-	return revision, nil
-}
-
-func (r *Repository) conversationMutationReceipt(
-	ctx context.Context,
-	tx *sqlx.Tx,
-	sessionID string,
-	base int64,
-	operation models.ConversationMutationOperation,
-) (*models.ConversationMutationReceipt, error) {
-	var revision int64
-	if err := tx.QueryRowxContext(ctx, tx.Rebind(
-		`SELECT revision FROM conversation_session_revisions WHERE session_id = ?`,
-	), sessionID).Scan(&revision); err != nil {
-		return nil, fmt.Errorf("read committed conversation revision: %w", err)
-	}
-	return &models.ConversationMutationReceipt{
-		SessionID:    sessionID,
-		BaseRevision: base,
-		Revision:     revision,
-		Operations:   []models.ConversationMutationOperation{operation},
-		Complete:     revision == base+1,
-	}, nil
-}
-
 func (r *Repository) finishConversationMutation(tx *sqlx.Tx) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit conversation mutation: %w", err)
 	}
 	return nil
-}
-
-func (r *Repository) populateConversationMessageReceipt(
-	ctx context.Context,
-	tx *sqlx.Tx,
-	receipt *models.ConversationMutationReceipt,
-	base int64,
-	message *models.Message,
-	kind models.ConversationMutationKind,
-) error {
-	result := message
-	if kind == models.ConversationMutationUpsert {
-		read, err := r.readConversationMessageTx(ctx, tx, message.ID)
-		if err != nil {
-			return err
-		}
-		result = read
-	}
-	operation := models.ConversationMutationOperation{
-		Kind:       kind,
-		Entity:     models.ConversationEntityMessage,
-		ID:         message.ID,
-		SessionID:  message.TaskSessionID,
-		TaskID:     message.TaskID,
-		AuthorType: string(message.AuthorType),
-	}
-	if kind == models.ConversationMutationUpsert {
-		operation.Message = result
-	}
-	updated, err := r.conversationMutationReceipt(ctx, tx, message.TaskSessionID, base, operation)
-	if err != nil {
-		return err
-	}
-	*receipt = *updated
-	return nil
-}
-
-func (r *Repository) readConversationMessageTx(ctx context.Context, tx *sqlx.Tx, messageID string) (*models.Message, error) {
-	message := &models.Message{}
-	var requestsInput int
-	var messageType string
-	var metadataJSON string
-	err := tx.QueryRowxContext(ctx, tx.Rebind(`
-		SELECT id, task_session_id, task_id, turn_id, author_type, author_id, content,
-		       requests_input, type, metadata, created_at, updated_at,
-		       CASE WHEN author_type = 'user' THEN prompt_seq ELSE 0 END
-		FROM task_session_messages WHERE id = ?
-	`), messageID).Scan(
-		&message.ID, &message.TaskSessionID, &message.TaskID, &message.TurnID,
-		&message.AuthorType, &message.AuthorID, &message.Content, &requestsInput,
-		&messageType, &metadataJSON, &message.CreatedAt, &message.UpdatedAt,
-		&message.PromptIndex,
-	)
-	if err != nil {
-		return nil, err
-	}
-	message.RequestsInput = requestsInput == 1
-	message.Type = models.MessageType(messageType)
-	if metadataJSON != "" && metadataJSON != "{}" {
-		if err := json.Unmarshal([]byte(metadataJSON), &message.Metadata); err != nil {
-			return nil, fmt.Errorf("deserialize conversation message: %w", err)
-		}
-	}
-	return message, nil
 }
 
 func (r *Repository) populateConversationTurnReceipt(
@@ -209,7 +93,7 @@ func (r *Repository) populateConversationTurnReceipt(
 	if kind == models.ConversationMutationUpsert {
 		operation.Turn = result
 	}
-	updated, err := r.conversationMutationReceipt(ctx, tx, turn.TaskSessionID, base, operation)
+	updated, err := conversationtx.Receipt(ctx, tx, turn.TaskSessionID, base, operation)
 	if err != nil {
 		return err
 	}
@@ -266,7 +150,7 @@ func (r *Repository) CreateMessageWithConversationReceipt(ctx context.Context, m
 		return nil, err
 	}
 	receipt := &models.ConversationMutationReceipt{}
-	if err := r.populateConversationMessageReceipt(ctx, tx, receipt, base, message, models.ConversationMutationUpsert); err != nil {
+	if err := conversationtx.MessageReceipt(ctx, tx, receipt, base, message, models.ConversationMutationUpsert); err != nil {
 		return nil, err
 	}
 	if err := r.finishConversationMutation(tx); err != nil {
@@ -294,7 +178,7 @@ func (r *Repository) UpdateMessageWithConversationReceipt(ctx context.Context, m
 		return nil, err
 	}
 	receipt := &models.ConversationMutationReceipt{}
-	if err := r.populateConversationMessageReceipt(ctx, tx, receipt, base, message, models.ConversationMutationUpsert); err != nil {
+	if err := conversationtx.MessageReceipt(ctx, tx, receipt, base, message, models.ConversationMutationUpsert); err != nil {
 		return nil, err
 	}
 	if err := r.finishConversationMutation(tx); err != nil {
@@ -317,7 +201,7 @@ func (r *Repository) SetMessageMetadataStringIfEmptyWithConversationReceipt(
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	message, err := r.readConversationMessageTx(ctx, tx, messageID)
+	message, err := conversationtx.ReadMessage(ctx, tx, messageID)
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -352,7 +236,7 @@ func (r *Repository) SetMessageMetadataStringIfEmptyWithConversationReceipt(
 	}
 	message.UpdatedAt = updatedAt
 	receipt := &models.ConversationMutationReceipt{}
-	if err := r.populateConversationMessageReceipt(ctx, tx, receipt, base, message, models.ConversationMutationUpsert); err != nil {
+	if err := conversationtx.MessageReceipt(ctx, tx, receipt, base, message, models.ConversationMutationUpsert); err != nil {
 		return nil, nil, false, err
 	}
 	if err := r.finishConversationMutation(tx); err != nil {
@@ -367,7 +251,7 @@ func (r *Repository) DeleteMessageWithConversationReceipt(ctx context.Context, m
 		return nil, fmt.Errorf("begin message deletion: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	message, err := r.readConversationMessageTx(ctx, tx, messageID)
+	message, err := conversationtx.ReadMessage(ctx, tx, messageID)
 	if err != nil {
 		return nil, err
 	}
@@ -385,7 +269,7 @@ func (r *Repository) DeleteMessageWithConversationReceipt(ctx context.Context, m
 		}
 		return nil, fmt.Errorf("message not found: %s", messageID)
 	}
-	receipt, err := r.conversationMutationReceipt(ctx, tx, message.TaskSessionID, base, models.ConversationMutationOperation{
+	receipt, err := conversationtx.Receipt(ctx, tx, message.TaskSessionID, base, models.ConversationMutationOperation{
 		Kind: models.ConversationMutationRemove, Entity: models.ConversationEntityMessage,
 		ID: messageID, SessionID: message.TaskSessionID, TaskID: message.TaskID,
 		AuthorType: string(message.AuthorType),

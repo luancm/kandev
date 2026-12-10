@@ -14,7 +14,7 @@ type writerControl struct {
 	release func()
 }
 
-func (w writerControl) StopWriter(context.Context, string, string) (types.WriterStatus, error) {
+func (w writerControl) StopWriter(context.Context, string, string, types.WriterBoundary) (types.WriterStatus, error) {
 	return w.status, nil
 }
 func (w writerControl) ReleaseWriter(context.Context, string, string, types.WriterBoundary) error {

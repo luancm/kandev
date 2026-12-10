@@ -3480,6 +3480,10 @@ func (r *sqliteRepository) reserveHeadTx(
 			discardedStaleReservation = true
 			continue
 		}
+		ready, err := errandWakeReady(ctx, tx, msg, identity, false)
+		if err != nil || !ready {
+			return nil, true, err
+		}
 		retainedDurable := msg.IsDurableDelivery()
 		blocked, err := r.editLeaseBlocksEntryTx(ctx, tx, sessionID, msg.ID)
 		if err != nil {
@@ -3873,6 +3877,13 @@ func (r *sqliteRepository) markDeliveryAttemptedTx(
 	identity QueueSessionIdentity,
 	candidate *QueuedMessage,
 ) error {
+	ready, err := errandWakeReady(ctx, tx, candidate, &identity, true)
+	if err != nil {
+		return err
+	}
+	if !ready {
+		return ErrQueueChanged
+	}
 	var metadataJSON string
 	if err := tx.GetContext(ctx, &metadataJSON, r.db.Rebind(`
 		SELECT metadata_json FROM queued_messages WHERE id = ? AND session_id = ?
@@ -5725,6 +5736,9 @@ func (r *sqliteRepository) deleteByID(ctx context.Context, identity *QueueSessio
 	if n == 0 {
 		return nil, ErrEntryNotFound
 	}
+	if err := retireRemovedErrand(ctx, tx, *removed); err != nil {
+		return nil, err
+	}
 	retained, err := listQueuedMessagesBySessionTx(ctx, r, tx, sessionID)
 	if err != nil {
 		return nil, err
@@ -5841,6 +5855,9 @@ func (r *sqliteRepository) deleteAllBySession(ctx context.Context, identity *Que
 		if affected == 0 {
 			result.Retained = append(result.Retained, candidate.message)
 			continue
+		}
+		if err := retireRemovedErrand(ctx, tx, candidate.message); err != nil {
+			return nil, err
 		}
 		result.Removed = append(result.Removed, candidate.message)
 	}

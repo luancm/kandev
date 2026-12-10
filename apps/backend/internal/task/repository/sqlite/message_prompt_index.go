@@ -12,6 +12,7 @@ import (
 	"github.com/kandev/kandev/internal/task/models"
 	"github.com/kandev/kandev/internal/task/plancomments"
 	"github.com/kandev/kandev/internal/task/repository/admission"
+	"github.com/kandev/kandev/internal/task/repository/conversationtx"
 	"github.com/kandev/kandev/internal/task/repository/repoerrors"
 )
 
@@ -308,7 +309,7 @@ func (r *Repository) executeBoundaryTransaction(
 	}
 	var baseRevision int64
 	if receipt != nil {
-		baseRevision, err = r.ensureConversationRevisionTx(ctx, tx, message.TaskSessionID)
+		baseRevision, err = conversationtx.LockRevision(ctx, tx, message.TaskSessionID)
 		if err != nil {
 			return err
 		}
@@ -328,7 +329,7 @@ func (r *Repository) executeBoundaryTransaction(
 		return err
 	}
 	if receipt != nil {
-		if err := r.populateConversationMessageReceipt(ctx, tx, receipt, baseRevision, message, models.ConversationMutationUpsert); err != nil {
+		if err := conversationtx.MessageReceipt(ctx, tx, receipt, baseRevision, message, models.ConversationMutationUpsert); err != nil {
 			return err
 		}
 	}

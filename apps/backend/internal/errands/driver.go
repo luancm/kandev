@@ -11,7 +11,7 @@ import (
 )
 
 type WriterControl interface {
-	StopWriter(context.Context, string, string) (types.WriterStatus, error)
+	StopWriter(context.Context, string, string, types.WriterBoundary) (types.WriterStatus, error)
 	ReleaseWriter(context.Context, string, string, types.WriterBoundary) error
 }
 
@@ -19,6 +19,7 @@ type WriterControl interface {
 // the retained handle follows successful commit and durability acknowledgment.
 func (s *Store) StopWriter(ctx context.Context, a Attempt, c WriterControl) error {
 	var saved StopReceipt
+	var expected Boundary
 	var released bool
 	reason := "report"
 	err := s.worker(ctx, a.ErrandID, a.ID, a.ExecutionID, a.Token, func(_ *sqlx.Tx, r record) error {
@@ -32,7 +33,7 @@ func (s *Store) StopWriter(ctx context.Context, a Attempt, c WriterControl) erro
 		if r.Intent == outcomeCancelled {
 			reason = "cancel"
 		}
-		return nil
+		return json.Unmarshal([]byte(r.Boundary), &expected)
 	})
 	if err != nil {
 		return err
@@ -44,7 +45,7 @@ func (s *Store) StopWriter(ctx context.Context, a Attempt, c WriterControl) erro
 		return s.releaseStopped(ctx, a, c, saved.Boundary)
 	}
 
-	status, stopErr := c.StopWriter(ctx, a.ExecutionID, a.Token)
+	status, stopErr := c.StopWriter(ctx, a.ExecutionID, a.Token, expected)
 	receipt := StopReceipt{ErrandID: a.ErrandID, AttemptID: a.ID, ExecutionID: a.ExecutionID, Token: a.Token, Reason: reason}
 	if stopErr == nil && status.Stopped && status.AttemptID == a.ID && status.ExecutionID == a.ExecutionID && status.AllocationToken == a.Token {
 		receipt.Class = "linux_cgroup_v2"

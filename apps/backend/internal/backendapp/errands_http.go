@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/kandev/kandev/internal/auth/authn"
 	"github.com/kandev/kandev/internal/authz"
+	"github.com/kandev/kandev/internal/common/logger"
 	"github.com/kandev/kandev/internal/errands"
 	"github.com/kandev/kandev/internal/events"
 	"github.com/kandev/kandev/internal/task/models"
@@ -106,18 +107,14 @@ func writeErrandResponse(c *gin.Context, value any, err error) {
 	}
 }
 
-func wireErrandMessagePublisher(p routeParams) {
-	p.services.Errands.SetMessagePublisher(func(ctx context.Context, id string) {
-		message, err := p.taskRepo.GetMessage(ctx, id)
-		if err != nil {
-			p.log.Warn("load committed errand entry", zap.Error(err))
-			return
-		}
-		if err := p.taskSvc.PublishMessageEvent(ctx, events.MessageAdded, message); err != nil {
-			p.log.Warn("publish committed errand entry", zap.Error(err))
+func wireErrandMessagePublisher(store *errands.Store, taskSvc *taskservice.Service, log *logger.Logger) {
+	store.SetMessagePublisher(func(ctx context.Context, receipt *models.ConversationMutationReceipt) {
+		message := receipt.Operations[0].Message
+		if err := taskSvc.PublishMessageEvent(ctx, events.MessageAdded, message, receipt); err != nil {
+			log.Warn("publish committed errand entry", zap.Error(err))
 		}
 		if message.Type == models.MessageTypeErrandRef {
-			p.taskSvc.PublishTaskUpdatedByID(ctx, message.TaskID)
+			taskSvc.PublishTaskUpdatedByID(ctx, message.TaskID)
 		}
 	})
 }

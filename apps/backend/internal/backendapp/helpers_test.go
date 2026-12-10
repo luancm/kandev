@@ -2119,6 +2119,7 @@ func TestQueryValueReadsRouteQueryFromAppStatePath(t *testing.T) {
 }
 
 type bootStateTestHarness struct {
+	eventBus    bus.EventBus
 	db          *sqlx.DB
 	taskSvc     *taskservice.Service
 	taskRepo    *sqlitetaskrepo.Repository
@@ -2221,6 +2222,7 @@ func newBootStateTestHarnessWithTasks(t *testing.T, wrapTasks func(*sqlitetaskre
 	taskSvc.SetWorkspacePolicyAttacher(testWorkspacePolicyAttacher{})
 	workflowSvc.SetWorkflowProvider(&workflowProviderAdapter{svc: taskSvc})
 	return bootStateTestHarness{
+		eventBus:    eventBus,
 		db:          sqlxDB,
 		taskSvc:     taskSvc,
 		taskRepo:    taskRepo,

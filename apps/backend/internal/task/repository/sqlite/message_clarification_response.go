@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/kandev/kandev/internal/task/repository/turnsql"
 	"maps"
 	"sort"
 
@@ -25,17 +26,7 @@ const (
 )
 
 func nonTerminalSessionPredicate(messageAlias string) string {
-	return fmt.Sprintf(`EXISTS (
-		SELECT 1
-		FROM task_sessions session_row
-		WHERE session_row.id = %s.task_session_id
-		  AND session_row.state NOT IN ('%s', '%s', '%s')
-	)`,
-		messageAlias,
-		models.TaskSessionStateCompleted,
-		models.TaskSessionStateFailed,
-		models.TaskSessionStateCancelled,
-	)
+	return turnsql.NonTerminalSession(messageAlias)
 }
 
 // DetachActiveClarificationMessagesBySessionID atomically marks only pending,

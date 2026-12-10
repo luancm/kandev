@@ -10,10 +10,33 @@ import (
 	v1 "github.com/kandev/kandev/pkg/api/v1"
 )
 
-func (m *Manager) QualifyErrand(ctx context.Context, workspace, selector string) (errands.Profile, error) {
-	p, command, err := m.qualifiedErrandProfile(ctx, workspace, selector)
+func (m *Manager) QualifyErrand(ctx context.Context, workspace, selector string, origin errands.Profile) (errands.Profile, error) {
+	resolver, ok := m.profileResolver.(*StoreProfileResolver)
+	if !ok {
+		return errands.Profile{}, errWriterContainment
+	}
+	var err error
+	if selector != "" {
+		selector, err = resolver.errandProfileID(ctx, workspace, selector)
+		if err != nil {
+			return errands.Profile{}, err
+		}
+	}
+	selection, err := origin.Select(selector)
 	if err != nil {
 		return errands.Profile{}, err
+	}
+	if selection.Logical != selection.ID {
+		if _, err := resolver.errandProfileID(ctx, workspace, selection.Logical); err != nil {
+			return errands.Profile{}, err
+		}
+	}
+	p, command, err := m.qualifiedErrandProfile(ctx, workspace, selection.ID)
+	if err != nil {
+		return errands.Profile{}, err
+	}
+	if selection.Model != "" && p.Model != selection.Model {
+		return errands.Profile{}, errands.ErrUnavailable
 	}
 	standalone, err := m.errandStandalone()
 	if err != nil {
@@ -27,7 +50,7 @@ func (m *Manager) QualifyErrand(ctx context.Context, workspace, selector string)
 	if err = control.QualifyWriter(controlCtx, command); err != nil {
 		return errands.Profile{}, err
 	}
-	return errands.Profile{ID: p.ProfileID, Model: p.Model}, nil
+	return errands.Profile{ID: p.ProfileID, Model: p.Model, Logical: selection.Logical}, nil
 }
 
 func (m *Manager) PromptErrand(ctx context.Context, w errands.Work, admit func(context.Context) error) error {
@@ -44,7 +67,7 @@ func (m *Manager) PromptErrand(ctx context.Context, w errands.Work, admit func(c
 	return err
 }
 
-func (m *Manager) StopWriter(ctx context.Context, id, token string) (types.WriterStatus, error) {
+func (m *Manager) StopWriter(ctx context.Context, id, token string, expected types.WriterBoundary) (types.WriterStatus, error) {
 	s, err := m.errandStandalone()
 	if err != nil {
 		return types.WriterStatus{}, err
@@ -57,7 +80,7 @@ func (m *Manager) StopWriter(ctx context.Context, id, token string) (types.Write
 	if e, ok := m.executionStore.Get(id); ok && (e.Owner.Kind != ExecutionOwnerErrand || e.Owner.AllocationToken != token || (e.runtimeEpoch != 0 && (lease == nil || !s.runtimeOwner.IsEpochCurrent(e.runtimeEpoch)))) {
 		return types.WriterStatus{}, errWriterContainment
 	}
-	status, err := control.StopWriter(controlCtx, id, token)
+	status, err := control.StopWriter(controlCtx, id, token, expected)
 	if lease != nil {
 		err = errors.Join(err, lease.CheckCurrent())
 	}

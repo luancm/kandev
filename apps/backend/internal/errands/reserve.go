@@ -12,6 +12,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+
+	"github.com/kandev/kandev/internal/task/models"
 )
 
 type Origin struct{ WorkspaceID, TaskID, SessionID string }
@@ -23,7 +25,7 @@ type Brief struct {
 	AgentProfile  string   `json:"agent_profile,omitempty"`
 }
 
-type Profile struct{ ID, Model string }
+type Profile struct{ ID, Model, Logical string }
 type Attempt struct {
 	ID            string `db:"id"`
 	ErrandID      string `db:"errand_id"`
@@ -87,6 +89,10 @@ func (b Brief) valid(size int) bool {
 }
 
 func (s *Store) Reserve(ctx context.Context, o Origin, b Brief, p Profile) (Attempt, bool, error) {
+	return s.reserve(ctx, o, b, p, nil)
+}
+
+func (s *Store) reserve(ctx context.Context, o Origin, b Brief, p Profile, origin *originBinding) (Attempt, bool, error) {
 	var a Attempt
 	body, err := json.Marshal(b)
 	if err != nil {
@@ -96,6 +102,7 @@ func (s *Store) Reserve(ctx context.Context, o Origin, b Brief, p Profile) (Atte
 		return a, false, ErrConflict
 	}
 	var replay bool
+	var mutation *models.ConversationMutationReceipt
 	err = s.transaction(ctx, o.TaskID, func(tx *sqlx.Tx) error {
 		var inc string
 		err := tx.GetContext(ctx, &inc, tx.Rebind(`SELECT s.queue_incarnation_id FROM task_sessions s JOIN tasks t ON t.id=s.task_id WHERE s.id=? AND t.id=? AND t.workspace_id=? AND t.archived_at IS NULL AND s.state IN ('RUNNING','WAITING_FOR_INPUT','IDLE')`), o.SessionID, o.TaskID, o.WorkspaceID)
@@ -117,7 +124,10 @@ func (s *Store) Reserve(ctx context.Context, o Origin, b Brief, p Profile) (Atte
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		a, err = createReservation(ctx, tx, o, b, p, inc, body)
+		if err := origin.verify(ctx, tx, o, b, p); err != nil {
+			return err
+		}
+		a, mutation, err = createReservation(ctx, tx, o, b, p, inc, body)
 		return err
 	})
 	if err != nil {
@@ -127,34 +137,35 @@ func (s *Store) Reserve(ctx context.Context, o Origin, b Brief, p Profile) (Atte
 		return Attempt{}, false, err
 	}
 	if !replay && s.publish != nil {
-		s.publish(ctx, a.ErrandID)
+		s.publish(ctx, mutation)
 	}
 	return a, replay, nil
 }
 
-func createReservation(ctx context.Context, tx *sqlx.Tx, o Origin, b Brief, p Profile, inc string, body []byte) (Attempt, error) {
+func createReservation(ctx context.Context, tx *sqlx.Tx, o Origin, b Brief, p Profile, inc string, body []byte) (Attempt, *models.ConversationMutationReceipt, error) {
 	if p.ID == "" || p.Model == "" {
-		return Attempt{}, ErrUnavailable
+		return Attempt{}, nil, ErrUnavailable
 	}
 	snap, err := resolveAttachment(ctx, tx, o)
 	if err != nil {
-		return Attempt{}, err
+		return Attempt{}, nil, err
 	}
 	var turn string
 	err = tx.GetContext(ctx, &turn, tx.Rebind(`SELECT id FROM task_session_turns WHERE task_session_id=? AND task_id=? ORDER BY started_at DESC,id DESC LIMIT 1`), o.SessionID, o.TaskID)
 	if err != nil {
-		return Attempt{}, err
+		return Attempt{}, nil, err
 	}
 	a := Attempt{ID: uuid.NewString(), ErrandID: uuid.NewString(), Token: uuid.NewString(), Phase: "reserved", EnvironmentID: snap.Environment, Generation: snap.Generation, ExecutionID: uuid.NewString(), SubmissionID: "prompt:" + uuid.NewString(), StreamID: uuid.NewString()}
-	_, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO errands(id,workspace_id,task_id,session_id,incarnation_id,origin_turn_id,request_id,fingerprint,brief,profile_id,model,state,created_at)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,'starting',?)`), a.ErrandID, o.WorkspaceID, o.TaskID, o.SessionID, inc, turn, b.RequestID, digest(string(body)), string(body), p.ID, p.Model, time.Now().UTC())
+	_, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO errands(id,workspace_id,task_id,session_id,incarnation_id,origin_turn_id,request_id,fingerprint,brief,profile_id,model,logical_profile_id,state,created_at)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'starting',?)`), a.ErrandID, o.WorkspaceID, o.TaskID, o.SessionID, inc, turn, b.RequestID, digest(string(body)), string(body), p.ID, p.Model, p.Logical, time.Now().UTC())
 	if err != nil {
-		return Attempt{}, err
+		return Attempt{}, nil, err
 	}
 	_, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO errand_attempts(id,errand_id,token,phase,environment_id,owner_id,generation,attached_environment,workspace_path,selection,execution_id,submission_id,stream_id)
  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`), a.ID, a.ErrandID, a.Token, a.Phase, a.EnvironmentID, o.TaskID, a.Generation, a.EnvironmentID, snap.Path, snap.Selection, a.ExecutionID, a.SubmissionID, a.StreamID)
 	if err != nil {
-		return Attempt{}, err
+		return Attempt{}, nil, err
 	}
-	return a, insertParentEntry(ctx, tx, o, a.ErrandID, turn, b.Name)
+	mutation, err := insertParentEntry(ctx, tx, o, a.ErrandID, turn, b.Name)
+	return a, mutation, err
 }

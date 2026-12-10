@@ -8,15 +8,17 @@ import (
 	"fmt"
 
 	"github.com/jmoiron/sqlx"
+
 	"github.com/kandev/kandev/internal/db"
 	"github.com/kandev/kandev/internal/db/dialect"
+	"github.com/kandev/kandev/internal/task/models"
 )
 
 type Store struct {
 	pool         *db.Pool
 	returnsReady chan struct{}
 	barrier      *db.DurabilityBarrier
-	publish      func(context.Context, string)
+	publish      func(context.Context, *models.ConversationMutationReceipt)
 }
 
 const schema = `
@@ -37,6 +39,7 @@ CREATE TABLE IF NOT EXISTS errand_attempts (
  slice_invocation TEXT UNIQUE, service_invocation TEXT UNIQUE, boundary TEXT NOT NULL DEFAULT '', stop_receipt TEXT NOT NULL DEFAULT '', cursor_seq BIGINT NOT NULL DEFAULT 0,
  FOREIGN KEY(attached_environment,owner_id,generation) REFERENCES task_environments(id,task_id,ownership_generation)
 );
+CREATE INDEX IF NOT EXISTS idx_errand_recovery_phase ON errand_attempts(phase,id);
 CREATE INDEX IF NOT EXISTS idx_errand_attachments ON errand_attempts(attached_environment,owner_id,generation);
 CREATE TABLE IF NOT EXISTS errand_events (
  attempt_id TEXT NOT NULL REFERENCES errand_attempts(id) ON DELETE CASCADE, stream_id TEXT NOT NULL,
@@ -58,6 +61,15 @@ func NewStore(pool *db.Pool) (*Store, error) {
 	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.Exec(schema); err != nil {
 		return nil, fmt.Errorf("initialize errand schema: %w", err)
+	}
+	exists, err := db.ColumnExists(tx, "errands", "logical_profile_id")
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		if _, err = tx.Exec("ALTER TABLE errands ADD COLUMN logical_profile_id TEXT NOT NULL DEFAULT ''"); err != nil {
+			return nil, err
+		}
 	}
 	if err = initializeParentEntries(tx); err != nil {
 		return nil, fmt.Errorf("initialize errand entries: %w", err)

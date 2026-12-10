@@ -22,7 +22,7 @@ func (s *Store) cancel(ctx context.Context, access func(func(*sqlx.Tx, record) e
 			return err
 		}
 		var err error
-		d, err = r.detail()
+		d, err = r.detail(ctx, tx)
 		return err
 	})
 	if err == nil {

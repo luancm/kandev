@@ -31,6 +31,7 @@ func (s *Store) StartWorkers(parent context.Context, runtime Runtime, log *logge
 	group.Go(func() {
 		timer := time.NewTicker(time.Second)
 		defer timer.Stop()
+		s.recoverBeforeLaunch(ctx, runtime, log, timer.C)
 		for ctx.Err() == nil {
 			list, err := s.pendingOperations(ctx)
 			if err != nil && ctx.Err() == nil {
@@ -56,6 +57,21 @@ func (s *Store) StartWorkers(parent context.Context, runtime Runtime, log *logge
 		}
 	})
 	return func() error { cancel(); group.Wait(); return nil }
+}
+
+func (s *Store) recoverBeforeLaunch(ctx context.Context, runtime Runtime, log *logger.Logger, tick <-chan time.Time) {
+	for ctx.Err() == nil {
+		if err := s.recoverAttempts(ctx, runtime, log); err == nil {
+			return
+		} else if ctx.Err() == nil {
+			log.Warn("read retained errand attempts", zap.Error(err))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick:
+		}
+	}
 }
 
 type operation struct {
