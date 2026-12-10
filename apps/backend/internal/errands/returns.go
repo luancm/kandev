@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kandev/kandev/internal/common/logger"
+	"github.com/kandev/kandev/internal/errands/metrics"
 	"github.com/kandev/kandev/internal/orchestrator/messagequeue"
 	"go.uber.org/zap"
 )
@@ -126,7 +127,7 @@ func (s *Store) retireUnavailable(ctx context.Context, id string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	_, err = tx.ExecContext(ctx, tx.Rebind(`UPDATE errand_returns SET state='unavailable' WHERE errand_id=? AND state='pending' AND NOT EXISTS(
+	result, err := tx.ExecContext(ctx, tx.Rebind(`UPDATE errand_returns SET state='unavailable' WHERE errand_id=? AND state='pending' AND NOT EXISTS(
  SELECT 1 FROM errands e JOIN tasks t ON t.id=e.task_id AND t.workspace_id=e.workspace_id
  JOIN task_sessions s ON s.id=e.session_id AND s.task_id=t.id AND s.queue_incarnation_id=e.incarnation_id
  JOIN task_session_turns turn ON turn.id=e.origin_turn_id AND turn.task_session_id=s.id AND turn.task_id=t.id
@@ -137,7 +138,15 @@ func (s *Store) retireUnavailable(ctx context.Context, id string) error {
 	if _, err := tx.ExecContext(ctx, tx.Rebind("DELETE FROM errands WHERE id IN ("+deletableErrands+" AND e.id=? AND o.state='unavailable')"), id); err != nil {
 		return err
 	}
-	return tx.Commit()
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	metrics.WakeChanges{Unavailable: n}.Publish()
+	return nil
 }
 
 // Resume only FIFO entries that still exist. Readiness rechecks incarnation,

@@ -334,7 +334,7 @@ const (
 
 // IsErrandReturn identifies the server-owned immutable managed report.
 func (m *QueuedMessage) IsErrandReturn() bool {
-	return m != nil && m.QueuedBy == QueuedByServer && isManagedInputQueueEntry(m) && m.Metadata[metadataManagedInputOrigin] == "errand" && m.Metadata[MetadataManagedInputID] == m.ID
+	return m != nil && m.QueuedBy == QueuedByServer && isManagedInputQueueEntry(m) && m.Metadata[metadataManagedInputOrigin] == managedInputOriginErrand && m.Metadata[MetadataManagedInputID] == m.ID
 }
 
 // DeliverySubmission returns the claim's protocol and immutable submission

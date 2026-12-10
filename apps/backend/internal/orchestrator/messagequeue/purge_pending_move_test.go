@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/kandev/kandev/internal/errands/metrics"
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/stretchr/testify/require"
 )
@@ -43,7 +44,7 @@ func TestSQLitePurgeTaskInTransactionRemovesPendingMove(t *testing.T) {
 
 	tx, err := repo.db.BeginTxx(ctx, nil)
 	require.NoError(t, err)
-	removed, err := PurgeTaskInTransaction(ctx, tx, repo.db, "task-purge-tx", []string{"session-purge-tx"})
+	removed, err := PurgeTaskInTransaction(ctx, tx, repo.db, "task-purge-tx", []string{"session-purge-tx"}, &metrics.WakeChanges{})
 	require.NoError(t, err)
 	require.Zero(t, removed)
 	require.NoError(t, tx.Commit())

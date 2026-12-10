@@ -50,6 +50,8 @@ func (rt *journalRuntime) ReadStoppedJournal(_ context.Context, a errands.Attemp
 // @covers AC-TASKS-ERRANDS-005.3
 func TestErrandRecoveryCandidatePrecedesJournalTail(t *testing.T) {
 	withDatabases(t, func(t *testing.T, f *fixture) {
+		defer checkOutcome(t, "errand_projection_gaps_total", "", 2)()
+		defer checkOutcome(t, "errand_stop_total", "unconfirmed", 1)()
 		ctx := t.Context()
 		a, _, err := f.store.Reserve(ctx, f.origin, f.brief, f.profile)
 		require.NoError(t, err)

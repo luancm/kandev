@@ -7,6 +7,7 @@ import (
 
 	"github.com/kandev/kandev/internal/agentctl/journal"
 	"github.com/kandev/kandev/internal/agentctl/types/streams"
+	"github.com/kandev/kandev/internal/errands/metrics"
 )
 
 func (s *Store) projectStoppedJournal(ctx context.Context, control WriterControl, a Attempt, b Boundary) (uint64, error) {
@@ -32,12 +33,9 @@ func (s *Store) projectStoppedJournal(ctx context.Context, control WriterControl
 		if cursor == frontier && len(page.Events) == 0 {
 			return frontier, nil
 		}
-		if len(page.Events) != 1 {
-			return 0, ErrUnconfirmed
-		}
-		event := page.Events[0]
-		if event.Sequence != cursor+1 || event.Sequence > frontier {
-			return 0, ErrUnconfirmed
+		event, err := nextStoppedFrame(page, cursor, frontier)
+		if err != nil {
+			return 0, err
 		}
 		if err := s.projectStoppedFrame(ctx, a, stream, event); err != nil {
 			return 0, err
@@ -49,11 +47,32 @@ func (s *Store) projectStoppedJournal(ctx context.Context, control WriterControl
 	}
 }
 
+func nextStoppedFrame(page journal.ReplayPage, cursor, frontier uint64) (journal.Event, error) {
+	if len(page.Events) != 1 {
+		if len(page.Events) == 0 && cursor < frontier {
+			metrics.ProjectionGap()
+		}
+		return journal.Event{}, ErrUnconfirmed
+	}
+	event := page.Events[0]
+	if event.Sequence > cursor+1 {
+		metrics.ProjectionGap()
+	}
+	if event.Sequence != cursor+1 || event.Sequence > frontier {
+		return journal.Event{}, ErrUnconfirmed
+	}
+	return event, nil
+}
+
 func validStoppedStream(a Attempt, stream journal.Stream, cursor uint64) bool {
-	return stream.StreamID == a.StreamID && stream.SessionID == "errand:"+a.ErrandID+":"+a.ID &&
-		stream.IncarnationID == a.ID && stream.HarnessGeneration == 1 &&
-		stream.HighWater <= math.MaxInt64 && cursor <= stream.HighWater &&
-		stream.Acknowledged <= cursor && stream.FirstRetained <= cursor+1
+	if stream.StreamID != a.StreamID || stream.SessionID != "errand:"+a.ErrandID+":"+a.ID || stream.IncarnationID != a.ID || stream.HarnessGeneration != 1 {
+		return false
+	}
+	if stream.FirstRetained > cursor+1 {
+		metrics.ProjectionGap()
+		return false
+	}
+	return stream.HighWater <= math.MaxInt64 && cursor <= stream.HighWater && stream.Acknowledged <= cursor
 }
 
 func (s *Store) projectStoppedFrame(ctx context.Context, a Attempt, stream journal.Stream, entry journal.Event) error {

@@ -14,6 +14,7 @@ func (s *Store) StopForExecutorPolicy(ctx context.Context, a Attempt, origin Ori
 		if r.Task != origin.TaskID || r.Workspace != origin.WorkspaceID || r.Generation != a.Generation || r.Profile != profile {
 			return ErrUnavailable
 		}
+		previous := r.State
 		if err := cancelAttempt(ctx, tx, &r); err != nil {
 			return err
 		}
@@ -21,6 +22,7 @@ func (s *Store) StopForExecutorPolicy(ctx context.Context, a Attempt, origin Ori
 			return nil
 		}
 		unbound = true
+		r.stopChanges.transition(previous, stateStopUnconfirmed)
 		_, err := tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state='stop_unconfirmed',recovery_reason='writer_stop_unverified' WHERE id=?"), a.ErrandID)
 		return err
 	})

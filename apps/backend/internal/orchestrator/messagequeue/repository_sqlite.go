@@ -16,6 +16,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	internaldb "github.com/kandev/kandev/internal/db"
 	"github.com/kandev/kandev/internal/db/dialect"
+	"github.com/kandev/kandev/internal/errands/metrics"
 	"github.com/kandev/kandev/internal/task/models"
 	workflowmove "github.com/kandev/kandev/internal/workflow/move"
 )
@@ -1952,13 +1953,15 @@ func (r *sqliteRepository) PurgeTask(ctx context.Context, taskID string) (int, e
 		return 0, fmt.Errorf("begin lifecycle queue purge: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	removed, err := PurgeTaskInTransaction(ctx, tx, r.db, taskID, nil)
+	var changes metrics.WakeChanges
+	removed, err := PurgeTaskInTransaction(ctx, tx, r.db, taskID, nil, &changes)
 	if err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
+	changes.Publish()
 	for _, sessionID := range sessionIDs {
 		r.evictStatusGeneration(sessionID)
 	}
@@ -2106,7 +2109,7 @@ func deleteTaskRecoveryRowsTx(
 // locks only the sessions that currently hold queue rows.
 // DeleteSessionInTransaction removes queue state only when the authoritative
 // task-session row still matches identity. The caller must lock the task row first.
-func DeleteSessionInTransaction(ctx context.Context, tx *sqlx.Tx, db *sqlx.DB, identity QueueSessionIdentity) error {
+func DeleteSessionInTransaction(ctx context.Context, tx *sqlx.Tx, db *sqlx.DB, identity QueueSessionIdentity, changes *metrics.WakeChanges) error {
 	if identity.TaskID == "" || identity.SessionID == "" || identity.SessionIncarnationID == "" {
 		return ErrSessionIdentityMismatch
 	}
@@ -2135,7 +2138,7 @@ func DeleteSessionInTransaction(ctx context.Context, tx *sqlx.Tx, db *sqlx.DB, i
 	if incarnationID != identity.SessionIncarnationID {
 		return ErrSessionIdentityMismatch
 	}
-	if err := reconcilePurgedErrandWakes(ctx, tx, identity); err != nil {
+	if err := reconcilePurgedErrandWakes(ctx, tx, identity, changes); err != nil {
 		return err
 	}
 	if _, err := PurgeSessionInTransaction(ctx, tx, db, identity.SessionID); err != nil {
@@ -2144,7 +2147,7 @@ func DeleteSessionInTransaction(ctx context.Context, tx *sqlx.Tx, db *sqlx.DB, i
 	return nil
 }
 
-func PurgeTaskInTransaction(ctx context.Context, tx *sqlx.Tx, db *sqlx.DB, taskID string, taskSessions []string) (int, error) {
+func PurgeTaskInTransaction(ctx context.Context, tx *sqlx.Tx, db *sqlx.DB, taskID string, taskSessions []string, changes *metrics.WakeChanges) (int, error) {
 	// Task lifecycle operations can run before the optional queue repository has
 	// been initialized. PostgreSQL aborts a transaction on a missing-table
 	// statement, so inspect every queue table before issuing any queue query.
@@ -2165,56 +2168,11 @@ func PurgeTaskInTransaction(ctx context.Context, tx *sqlx.Tx, db *sqlx.DB, taskI
 	if err := ensureTaskPurgeRecoverySchemas(ctx, tx); err != nil {
 		return 0, err
 	}
-	// Serialize with per-session tail operations: a purge that races a fold
-	// or insert could otherwise delete a row an admission just accepted, or
-	// admit into a queue being purged. Lock the AUTHORITATIVE session set —
-	// the union of sessions currently holding queue rows and the task's
-	// sessions (taskSessions, discovered by the caller from its own
-	// task_sessions schema): a session that is empty at discovery time could
-	// otherwise admit a task row during the purge and have it survive the
-	// DELETE snapshot. Locks are taken in sorted order — the same ordering
-	// every multi-session lock uses — so concurrent purges and queue
-	// mutations cannot deadlock.
-	rowSessions, err := purgeQueueRowSessions(ctx, tx, db, taskID)
+	ordered, dispatchEntryIDs, err := lockTaskPurgeSessions(ctx, tx, db, taskID, taskSessions)
 	if err != nil {
 		return 0, err
 	}
-	dispatchEntryIDs, dispatchSessions, err := pendingQueueDispatchesForTaskTx(ctx, tx, taskID)
-	if err != nil {
-		return 0, err
-	}
-	sendNowSessions, err := pendingSendNowSessionsForTaskTx(ctx, tx, taskID)
-	if err != nil {
-		return 0, err
-	}
-	rowSessions = append(rowSessions, sendNowSessions...)
-	rowSessions = append(rowSessions, dispatchSessions...)
-	seen := make(map[string]struct{}, len(rowSessions)+len(taskSessions))
-	for _, sessionID := range rowSessions {
-		seen[sessionID] = struct{}{}
-	}
-	for _, sessionID := range taskSessions {
-		seen[sessionID] = struct{}{}
-	}
-	ordered := make([]string, 0, len(seen))
-	for sessionID := range seen {
-		ordered = append(ordered, sessionID)
-	}
-	sort.Strings(ordered)
-	for _, sessionID := range ordered {
-		if err := lockSessionTxIn(ctx, tx, db, sessionID); err != nil {
-			return 0, err
-		}
-	}
-	for _, sessionID := range ordered {
-		if err := guardSessionTransferTx(ctx, tx, db, sessionID); err != nil {
-			return 0, err
-		}
-	}
-	if err := deleteEditLeasesForSessionIDsTx(ctx, tx, db, ordered); err != nil {
-		return 0, err
-	}
-	if err := reconcilePurgedErrandWakes(ctx, tx, QueueSessionIdentity{TaskID: taskID}); err != nil {
+	if err := reconcilePurgedErrandWakes(ctx, tx, QueueSessionIdentity{TaskID: taskID}, changes); err != nil {
 		return 0, err
 	}
 	result, err := tx.ExecContext(ctx, db.Rebind(`DELETE FROM queued_messages WHERE task_id = ?`), taskID)
@@ -2250,6 +2208,59 @@ func PurgeTaskInTransaction(ctx context.Context, tx *sqlx.Tx, db *sqlx.DB, taskI
 		return 0, fmt.Errorf("advance lifecycle queue generation: %w", err)
 	}
 	return int(removed), nil
+}
+
+func lockTaskPurgeSessions(ctx context.Context, tx *sqlx.Tx, db *sqlx.DB, taskID string, taskSessions []string) ([]string, []string, error) {
+	// Serialize with per-session tail operations: a purge that races a fold
+	// or insert could otherwise delete a row an admission just accepted, or
+	// admit into a queue being purged. Lock the AUTHORITATIVE session set —
+	// the union of sessions currently holding queue rows and the task's
+	// sessions (taskSessions, discovered by the caller from its own
+	// task_sessions schema): a session that is empty at discovery time could
+	// otherwise admit a task row during the purge and have it survive the
+	// DELETE snapshot. Locks are taken in sorted order — the same ordering
+	// every multi-session lock uses — so concurrent purges and queue
+	// mutations cannot deadlock.
+	rowSessions, err := purgeQueueRowSessions(ctx, tx, db, taskID)
+	if err != nil {
+		return nil, nil, err
+	}
+	dispatchEntryIDs, dispatchSessions, err := pendingQueueDispatchesForTaskTx(ctx, tx, taskID)
+	if err != nil {
+		return nil, nil, err
+	}
+	sendNowSessions, err := pendingSendNowSessionsForTaskTx(ctx, tx, taskID)
+	if err != nil {
+		return nil, nil, err
+	}
+	rowSessions = append(rowSessions, sendNowSessions...)
+	rowSessions = append(rowSessions, dispatchSessions...)
+	seen := make(map[string]struct{}, len(rowSessions)+len(taskSessions))
+	for _, sessionID := range rowSessions {
+		seen[sessionID] = struct{}{}
+	}
+	for _, sessionID := range taskSessions {
+		seen[sessionID] = struct{}{}
+	}
+	ordered := make([]string, 0, len(seen))
+	for sessionID := range seen {
+		ordered = append(ordered, sessionID)
+	}
+	sort.Strings(ordered)
+	for _, sessionID := range ordered {
+		if err := lockSessionTxIn(ctx, tx, db, sessionID); err != nil {
+			return nil, nil, err
+		}
+	}
+	for _, sessionID := range ordered {
+		if err := guardSessionTransferTx(ctx, tx, db, sessionID); err != nil {
+			return nil, nil, err
+		}
+	}
+	if err := deleteEditLeasesForSessionIDsTx(ctx, tx, db, ordered); err != nil {
+		return nil, nil, err
+	}
+	return ordered, dispatchEntryIDs, nil
 }
 
 // PurgeSessionInTransaction removes all durable queue state for a deleted
@@ -3420,6 +3431,7 @@ func (r *sqliteRepository) reserveHeadTx(
 	sessionID string,
 	retainOrdinary bool,
 ) (*QueuedMessage, bool, error) {
+	var changes metrics.WakeChanges
 	discardedStaleReservation := false
 	for {
 		row := tx.QueryRowxContext(ctx, r.db.Rebind(`
@@ -3433,7 +3445,7 @@ func (r *sqliteRepository) reserveHeadTx(
 		msg, storedMetadataJSON, err := scanQueuedRowWithMetadataJSON(row)
 		if errors.Is(err, sql.ErrNoRows) {
 			if discardedStaleReservation {
-				if err := tx.Commit(); err != nil {
+				if err := commitWakeChanges(tx, &changes); err != nil {
 					return nil, true, err
 				}
 			}
@@ -3463,21 +3475,21 @@ func (r *sqliteRepository) reserveHeadTx(
 			continue
 		}
 		if hasLivePlanCommentReservation(msg, identity, time.Now()) {
-			return nil, true, commitReservationDiscardIfNeeded(tx, discardedStaleReservation)
+			return nil, true, commitReservationDiscardIfNeeded(tx, discardedStaleReservation, &changes)
 		}
 		claimOwned, err := r.sendNowClaimOwnsEntryTx(ctx, tx, sessionID, msg.ID)
 		if err != nil {
 			return nil, true, err
 		}
 		if claimOwned {
-			return nil, true, commitReservationDiscardIfNeeded(tx, discardedStaleReservation)
+			return nil, true, commitReservationDiscardIfNeeded(tx, discardedStaleReservation, &changes)
 		}
 		discarded, err := r.discardStaleReservationHead(
 			ctx,
 			tx,
 			identity,
 			msg,
-			storedMetadataJSON,
+			storedMetadataJSON, &changes,
 		)
 		if err != nil {
 			return nil, true, err
@@ -3491,7 +3503,7 @@ func (r *sqliteRepository) reserveHeadTx(
 			return nil, true, err
 		}
 		if !ready {
-			return nil, true, commitReservationDiscardIfNeeded(tx, discardedStaleReservation)
+			return nil, true, commitReservationDiscardIfNeeded(tx, discardedStaleReservation, &changes)
 		}
 		retainedDurable := msg.IsDurableDelivery()
 		blocked, err := r.editLeaseBlocksEntryTx(ctx, tx, sessionID, msg.ID)
@@ -3506,11 +3518,11 @@ func (r *sqliteRepository) reserveHeadTx(
 		}
 		if retainedDurable || retainOrdinary {
 			reserved, err := r.reserveRetainedHead(
-				ctx, tx, identity, msg, storedMetadataJSON, msg.IsDurableLifecycle(),
+				ctx, tx, identity, msg, storedMetadataJSON, msg.IsDurableLifecycle(), &changes,
 			)
 			return reserved, true, err
 		}
-		reserved, err := r.reserveOrdinaryHead(ctx, tx, msg)
+		reserved, err := r.reserveOrdinaryHead(ctx, tx, msg, &changes)
 		return reserved, true, err
 	}
 }
@@ -3530,11 +3542,11 @@ func hasLivePlanCommentReservation(
 		deliveryReservationExpiresAt(msg.Metadata).After(now)
 }
 
-func commitReservationDiscardIfNeeded(tx *sqlx.Tx, discarded bool) error {
+func commitReservationDiscardIfNeeded(tx *sqlx.Tx, discarded bool, changes *metrics.WakeChanges) error {
 	if !discarded {
 		return nil
 	}
-	return tx.Commit()
+	return commitWakeChanges(tx, changes)
 }
 
 func (r *sqliteRepository) discardStaleReservationHead(
@@ -3543,9 +3555,10 @@ func (r *sqliteRepository) discardStaleReservationHead(
 	identity *QueueSessionIdentity,
 	msg *QueuedMessage,
 	storedMetadataJSON string,
+	changes *metrics.WakeChanges,
 ) (bool, error) {
 	if identity != nil && msg.IsErrandReturn() {
-		return discardReplacedErrand(ctx, tx, *identity, msg)
+		return discardReplacedErrand(ctx, tx, *identity, msg, changes)
 	}
 	if msg.IsDeliveryAttempted() && !isManagedInputQueueEntry(msg) {
 		result, err := tx.ExecContext(ctx, r.db.Rebind(`
@@ -3596,6 +3609,7 @@ func (r *sqliteRepository) reserveRetainedHead(
 	msg *QueuedMessage,
 	storedMetadataJSON string,
 	lifecycle bool,
+	changes *metrics.WakeChanges,
 ) (*QueuedMessage, error) {
 	// Keep the row for crash recovery but stop reporting it as pending.
 	// Strip metadata persisted by an interrupted prior process from the
@@ -3635,7 +3649,7 @@ func (r *sqliteRepository) reserveRetainedHead(
 	if affected == 0 {
 		return nil, nil
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitWakeChanges(tx, changes); err != nil {
 		return nil, err
 	}
 	msg.reservedDelivery = true
@@ -3652,6 +3666,7 @@ func (r *sqliteRepository) reserveOrdinaryHead(
 	ctx context.Context,
 	tx *sqlx.Tx,
 	msg *QueuedMessage,
+	changes *metrics.WakeChanges,
 ) (*QueuedMessage, error) {
 	if err := r.persistQueueDispatchClaimTx(ctx, tx, msg); err != nil {
 		return nil, err
@@ -3669,7 +3684,7 @@ func (r *sqliteRepository) reserveOrdinaryHead(
 	if affected == 0 {
 		return nil, nil
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitWakeChanges(tx, changes); err != nil {
 		return nil, err
 	}
 	return msg, nil
@@ -5748,7 +5763,8 @@ func (r *sqliteRepository) deleteByID(ctx context.Context, identity *QueueSessio
 	if n == 0 {
 		return nil, ErrEntryNotFound
 	}
-	if err := retireRemovedErrand(ctx, tx, *removed); err != nil {
+	var changes metrics.WakeChanges
+	if err := retireRemovedErrand(ctx, tx, *removed, &changes); err != nil {
 		return nil, err
 	}
 	retained, err := listQueuedMessagesBySessionTx(ctx, r, tx, sessionID)
@@ -5758,6 +5774,7 @@ func (r *sqliteRepository) deleteByID(ctx context.Context, identity *QueueSessio
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	changes.Publish()
 	return &QueueRemovalResult{
 		Removed:  []QueuedMessage{*removed},
 		Retained: retained,
@@ -5847,6 +5864,7 @@ func (r *sqliteRepository) deleteAllBySession(ctx context.Context, identity *Que
 			return nil, ErrEditConflict
 		}
 	}
+	var changes metrics.WakeChanges
 	result := &QueueRemovalResult{}
 	for _, candidate := range candidates {
 		if candidate.reserved {
@@ -5868,7 +5886,7 @@ func (r *sqliteRepository) deleteAllBySession(ctx context.Context, identity *Que
 			result.Retained = append(result.Retained, candidate.message)
 			continue
 		}
-		if err := retireRemovedErrand(ctx, tx, candidate.message); err != nil {
+		if err := retireRemovedErrand(ctx, tx, candidate.message, &changes); err != nil {
 			return nil, err
 		}
 		result.Removed = append(result.Removed, candidate.message)
@@ -5882,6 +5900,7 @@ func (r *sqliteRepository) deleteAllBySession(ctx context.Context, identity *Que
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	changes.Publish()
 	return result, nil
 }
 

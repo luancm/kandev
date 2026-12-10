@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/kandev/kandev/internal/errands/metrics"
 )
 
 const managedInputReceiptSchema = `
@@ -314,6 +315,9 @@ func (r *sqliteRepository) CancelManagedInput(
 	if err := tx.Commit(); err != nil {
 		return ManagedInputReceipt{}, false, fmt.Errorf("commit managed input cancellation: %w", err)
 	}
+	if receipt.Origin == managedInputOriginErrand {
+		metrics.WakeChanges{Unavailable: 1}.Publish()
+	}
 	return receipt, true, nil
 }
 
@@ -395,6 +399,9 @@ func (r *sqliteRepository) MarkManagedInputRunning(
 	if err := tx.Commit(); err != nil {
 		return ManagedInputReceipt{}, false, fmt.Errorf("commit managed input start: %w", err)
 	}
+	if receipt.Origin == managedInputOriginErrand {
+		metrics.WakeChanges{Accepted: 1}.Publish()
+	}
 	return receipt, true, nil
 }
 
@@ -452,6 +459,9 @@ func (r *sqliteRepository) SettleManagedInput(
 		receipt.UpdatedAt = now
 		if err := tx.Commit(); err != nil {
 			return ManagedInputReceipt{}, false, fmt.Errorf("commit unlinked managed input uncertainty: %w", err)
+		}
+		if receipt.Origin == managedInputOriginErrand {
+			metrics.WakeChanges{Uncertain: 1}.Publish()
 		}
 		return receipt, true, nil
 	}
