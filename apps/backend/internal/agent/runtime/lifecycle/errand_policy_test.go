@@ -3,7 +3,6 @@ package lifecycle
 import (
 	"context"
 	"encoding/json"
-	"github.com/kandev/kandev/internal/orchestrator/messagequeue"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -15,6 +14,7 @@ import (
 	"github.com/kandev/kandev/internal/db"
 	"github.com/kandev/kandev/internal/errands"
 	"github.com/kandev/kandev/internal/executors/policy"
+	"github.com/kandev/kandev/internal/orchestrator/messagequeue"
 	"github.com/kandev/kandev/internal/persistence"
 	"github.com/kandev/kandev/internal/task/models"
 	"github.com/stretchr/testify/require"
@@ -59,6 +59,8 @@ VALUES('errand','workspace','task','session','incarnation','turn','request','fix
 						return
 					}
 					_ = json.NewEncoder(w).Encode(types.WriterStatus{ExecutionID: "worker", AttemptID: "attempt", AllocationToken: "token", Stopped: true, PlacementClosed: true, StartsDrained: true, Empty: true, Boundary: b})
+				case "/api/v1/instances/worker/writer/stopped-journal":
+					_, _ = w.Write([]byte(`{"stream":{"stream_id":"stream","session_id":"errand:errand:attempt","incarnation_id":"attempt","harness_generation":1,"high_water":1},"events":[{"session_id":"errand:errand:attempt","incarnation_id":"attempt","harness_generation":1,"stream_id":"stream","sequence":1,"submission_id":"submit","type":"message","payload":"eyJ0eXBlIjoibWVzc2FnZSJ9"}]}`))
 				case "/api/v1/instances/worker/writer/release":
 					_, _ = w.Write([]byte("{}"))
 				default:
@@ -82,6 +84,9 @@ VALUES('errand','workspace','task','session','incarnation','turn','request','fix
 				require.Error(t, err, "unconfirmed writer must retain its checkout")
 				return
 			}
+			var projected int
+			require.NoError(t, conn.Get(&projected, "SELECT cursor_seq FROM errand_attempts WHERE id='attempt'"))
+			require.Equal(t, 1, projected, "shutdown frame must precede settlement")
 			require.Equal(t, "cancelled", state)
 			require.NoError(t, drainErr)
 			var saved errands.StopReceipt

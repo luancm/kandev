@@ -24,3 +24,16 @@ type WriterStatus struct {
 	Boundary        WriterBoundary `json:"boundary"`
 	Stopped         bool           `json:"stopped"`
 }
+
+const WriterJournalReplay = "stopped-journal"
+
+type WriterJournalRequest struct {
+	ExecutionID       string         `json:"execution_id"`
+	SessionID         string         `json:"session_id"`
+	AttemptID         string         `json:"attempt_id"`
+	SubmissionID      string         `json:"submission_id"`
+	StreamID          string         `json:"stream_id"`
+	HarnessGeneration uint64         `json:"harness_generation"`
+	Boundary          WriterBoundary `json:"boundary"`
+	After             uint64         `json:"after"`
+}

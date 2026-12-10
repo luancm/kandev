@@ -133,6 +133,13 @@ func (s *Store) ConfirmStop(ctx context.Context, p StopReceipt) error {
 			_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state='stop_unconfirmed' WHERE id=?"), r.ErrandID)
 			return err
 		}
+		var projected uint64
+		if err := tx.GetContext(ctx, &projected, tx.Rebind("SELECT cursor_seq FROM errand_attempts WHERE id=?"), r.ID); err != nil {
+			return err
+		}
+		if projected != p.FinalCursor {
+			return ErrUnconfirmed
+		}
 		return settle(ctx, tx, &r, p)
 	})
 	if err != nil {

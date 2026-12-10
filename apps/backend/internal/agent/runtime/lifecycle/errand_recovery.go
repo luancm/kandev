@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
 
 	agentctl "github.com/kandev/kandev/internal/agent/runtime/agentctl"
 	"github.com/kandev/kandev/internal/errands"
@@ -70,11 +71,31 @@ func (m *Manager) attachRecoveredErrand(ctx context.Context, rt *StandaloneExecu
 	}
 	if err != nil {
 		client.Close()
+		if errors.Is(err, ErrDurableAdoptionIdentityMismatch) || errors.Is(err, ErrDeliveryRecoveryBlocked) {
+			return errors.Join(errands.ErrUnconfirmed, err)
+		}
 		return err
 	}
-	if err = m.streamManager.errandFrames.AdmitRecovery(ctx, w.Attempt, expected, func() error { return m.executionStore.Add(e) }); err != nil {
-		client.Close()
+	registered := false
+	if err = m.streamManager.errandFrames.AdmitRecovery(ctx, w.Attempt, expected, func() error {
+		if prior, ok := m.executionStore.Get(w.ExecutionID); ok {
+			if prior.Owner != e.Owner || prior.DeliveryStreamID != w.StreamID || prior.deliverySubmissionIDSnapshot() != w.SubmissionID {
+				return errands.ErrUnconfirmed
+			}
+			e = prior
+			return nil
+		}
+		err := m.executionStore.Add(e)
+		registered = err == nil
 		return err
+	}); err != nil {
+		if !registered {
+			client.Close()
+		}
+		return err
+	}
+	if !registered {
+		client.Close()
 	}
 	return m.streamManager.ConnectAllAndWait(ctx, e)
 }

@@ -17,6 +17,7 @@ const phaseStarting = "starting"
 type Boundary = types.WriterBoundary
 
 type StopReceipt struct {
+	FinalCursor                                            uint64 `json:",omitempty"`
 	Class, ErrandID, AttemptID, ExecutionID, Token, Reason string
 	Boundary                                               Boundary
 	PlacementClosed, StartsDrained, Empty                  bool
@@ -223,7 +224,7 @@ func recordReportCandidate(ctx context.Context, tx *sqlx.Tx, r record, report ty
 	if r.Report == string(data) {
 		return nil
 	}
-	if r.State != "running" || r.Intent != "" {
+	if r.Phase != phaseStarting || r.Intent != "" || (r.State != "running" && r.State != "stop_unconfirmed") {
 		return ErrConflict
 	}
 	_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state='stopping',intent=?,report=? WHERE id=?"), report.Outcome, string(data), r.ErrandID)

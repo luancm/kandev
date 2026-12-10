@@ -11,26 +11,38 @@ import (
 	"go.uber.org/zap"
 )
 
-// recoverAttempts visits only allocations that predate this service's launch loop.
+// visitRetained visits only allocations that predate this service's launch loop.
 // A prompt may have reached the provider even when the caller lost its response.
-func (s *Store) recoverAttempts(ctx context.Context, rt Runtime, log *logger.Logger) error {
-	after := ""
+func (s *Store) visitRetained(ctx context.Context, after *string, visit func(Attempt)) error {
 	for {
 		var page []Attempt
 		q := s.pool.Reader()
 		err := q.SelectContext(ctx, &page, q.Rebind(`SELECT a.id,a.errand_id,a.execution_id,a.token FROM errand_attempts a
- WHERE a.phase IN ('allocating','bound','starting') AND a.stop_receipt='' AND a.id>? ORDER BY a.id LIMIT 32`), after)
+ WHERE a.phase IN ('allocating','bound','starting') AND a.stop_receipt='' AND a.id>? ORDER BY a.id LIMIT 32`), *after)
 		if err != nil {
 			return err
 		}
 		for _, a := range page {
-			after = a.ID
-			if err := s.recoverAttempt(ctx, rt, a); err != nil && ctx.Err() == nil && !errors.Is(err, ErrConflict) {
-				log.Warn("recover retained errand attempt", zap.String("attempt_id", a.ID), zap.Error(err))
-			}
+			*after = a.ID
+			visit(a)
 		}
 		if len(page) < 32 {
 			return nil
+		}
+	}
+}
+
+func (s *Store) retryRecovery(ctx context.Context, rt Runtime, a Attempt, log *logger.Logger) {
+	for delay := time.Second; ctx.Err() == nil; delay = min(15*time.Second, 2*delay) {
+		err := s.recoverAttempt(ctx, rt, a)
+		if err == nil || errors.Is(err, ErrConflict) || ctx.Err() != nil {
+			return
+		}
+		log.Warn("recover retained errand attempt", zap.String("attempt_id", a.ID), zap.Error(err))
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
 		}
 	}
 }
@@ -75,8 +87,11 @@ func (s *Store) recoverRetainedWriter(ctx context.Context, rt Runtime, w Work, b
 	recoverCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	observed, recoverErr := retained.RecoverErrand(recoverCtx, w, b)
+	if b.Valid() && recoverErr != nil && !errors.Is(recoverErr, ErrUnconfirmed) {
+		return errors.Join(recoverErr, s.markRecoveryState(ctx, w.Attempt, "stop_unconfirmed"))
+	}
 	if recoverErr != nil || !observed.Valid() || (b.Valid() && b != observed) {
-		return errors.Join(recoverErr, s.failWork(ctx, w.Attempt, false))
+		return errors.Join(ErrUnconfirmed, recoverErr, s.failWork(ctx, w.Attempt, false))
 	}
 	if !b.Valid() {
 		if err := s.Bind(ctx, w.Attempt, observed); err != nil {
@@ -84,7 +99,17 @@ func (s *Store) recoverRetainedWriter(ctx context.Context, rt Runtime, w Work, b
 		}
 		return s.failWork(ctx, w.Attempt, true)
 	}
-	return nil
+	return s.markRecoveryState(ctx, w.Attempt, "running")
+}
+
+func (s *Store) markRecoveryState(ctx context.Context, a Attempt, state string) error {
+	return s.worker(ctx, a.ErrandID, a.ID, a.ExecutionID, a.Token, func(tx *sqlx.Tx, r record) error {
+		if r.Intent != "" || r.Receipt != "" || r.State == state {
+			return nil
+		}
+		_, err := tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state=? WHERE id=?"), state, a.ErrandID)
+		return err
+	})
 }
 
 // AdmitRecovery serializes local registration with cancellation and checkout cleanup.

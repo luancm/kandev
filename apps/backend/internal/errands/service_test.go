@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kandev/kandev/internal/agentctl/journal"
 	"github.com/kandev/kandev/internal/agentctl/types"
 	"github.com/kandev/kandev/internal/common/logger"
 	"github.com/kandev/kandev/internal/errands"
@@ -122,4 +123,8 @@ func TestErrandAllocationRefusedBeforeCreate(t *testing.T) {
 		}, 3*time.Second, 30*time.Millisecond)
 		require.NoError(t, f.store.FenceTaskCleanup(ctx, f.origin.TaskID))
 	})
+}
+
+func (h *heldErrandLaunch) ReadStoppedJournal(_ context.Context, a errands.Attempt, _ errands.Boundary, _ uint64) (journal.ReplayPage, error) {
+	return journal.ReplayPage{Stream: journal.Stream{SessionID: "errand:" + a.ErrandID + ":" + a.ID, IncarnationID: a.ID, HarnessGeneration: 1, StreamID: a.StreamID, HighWater: 0}}, nil
 }
