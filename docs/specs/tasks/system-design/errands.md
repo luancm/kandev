@@ -61,7 +61,7 @@ Proposed parent tools:
 | `list_errands_kandev` | optional cursor and limit | originating-session errand summaries, no transcript bodies |
 | `cancel_errand_kandev` | `errand_id` | current state, stop proof status, partial-edit notice |
 
-The target task/session is never a caller-selectable return address. Capture it, its `queue_incarnation_id`, and authorization from the launch principal. Default profile is the parent's compatible logical profile, resolved to a concrete selection once; an explicit selector wins. Record requested, logical and concrete profile/model before dispatch; retry never re-resolves a different choice. Unsupported or ambiguous selectors fail visibly. Qualification requires attach, durable output and scoped stop evidence; initially offer only profiles proved by Task 01 and final provider checks.
+The launch principal binds the return task, session, queue incarnation and authority. An explicit qualified concrete selector wins. Otherwise inherit the origin’s verified selection, or reuse it for an explicit matching logical profile. Reject ambiguous, unsupported or fresh dynamic selections before allocation. Pin requested, logical and concrete profile/model before dispatch and reuse them on retry. Qualification requires the live attach, durable output and scoped stop gates.
 
 New internal seam, with structs defined in `internal/errands`:
 
