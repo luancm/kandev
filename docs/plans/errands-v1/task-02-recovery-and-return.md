@@ -159,3 +159,19 @@ flock /tmp/kandev-errands-mvp-verify.lock env GOMAXPROCS=2 GOMEMLIMIT=2GiB GOFLA
 # From the repository root
 flock /tmp/kandev-errands-mvp-verify.lock env GOMAXPROCS=2 GOMEMLIMIT=2GiB GOFLAGS='-trimpath -p=1' bash scripts/lint-go-changed apps/backend/internal/errands/reserve.go apps/backend/internal/errands/profile_binding_test.go
 ```
+
+### Reopened Work receipt
+
+Local commit `e7a93e09bbd1db10658d65ec3d6990d2f12ae5dd` on `feature/recover-errands-and-h66` addresses four return findings. The two-store regression placed an obsolete report ahead of a busy successor's report and ordinary input. The first reservation committed the obsolete receipt's disposition while preserving the busy report. After a second replacement, ordinary input advanced. The dispatch regression preserved the identified submission while selecting the pending protocol for capability negotiation. Archived, replaced and deleted origins exposed `origin_unavailable` on task inspection.
+
+From `apps/backend`, the following commands used the earlier isolated PostgreSQL fixture and the shared verification lock. The launcher in `../../../evidence/wo02/review-run` applied a user scope with 6/8 GiB memory high/max, 256 MiB swap, 200% CPU quota, GOMAXPROCS=2 and GOFLAGS=-p=1. The commit retry included -trimpath in GOFLAGS.
+
+```sh
+../../../evidence/wo02/review-run go test -trimpath ./internal/errands -run 'TestErrandReturn(DispatchUncertainty|ReplacementFIFO|RetiresUnavailableOrigin)' -count=1
+../../../evidence/wo02/review-run go test -trimpath -race ./internal/errands -run 'TestErrandReturn' -count=1
+../../../evidence/wo02/review-run go test -trimpath ./internal/errands -run '^TestErrandRecoveryBeforePrompt$/unknown-allocation/SQLite' -count=1
+```
+
+The first command reproduced all three regressions on both stores. The return race suite passed in 18.463 s and the implementation commit passed hooks. The third command failed at the original allocation's stop receipt after the fixture restored runtime availability. The regression remains local for the retry slice.
+
+Integration remains on hold. The instance closes HTTP before process teardown, which can still append journal events. The ordinary retained-delivery route refuses reads for every inventoried execution, including a stopped protected handle awaiting receipt commit. The parent received the proposed attempt- and boundary-scoped replay contract. Final journal projection and the two recovery retry findings remain open.
