@@ -17,6 +17,7 @@ const phaseStarting = "starting"
 type Boundary = types.WriterBoundary
 
 type StopReceipt struct {
+	FinalCursor                                            uint64 `json:",omitempty"`
 	Class, ErrandID, AttemptID, ExecutionID, Token, Reason string
 	Boundary                                               Boundary
 	PlacementClosed, StartsDrained, Empty                  bool
@@ -65,6 +66,9 @@ const ownedRecord = `SELECT a.id,a.errand_id,a.token,a.phase,a.environment_id,a.
 
 func (r record) detail(ctx context.Context, tx *sqlx.Tx) (Detail, error) {
 	d := Detail{ID: r.ErrandID, State: r.State, Phase: r.Phase, Logical: r.Logical, Profile: r.Profile, Model: r.Model, ReturnState: r.ReturnState, ReceiptID: r.ReceiptID}
+	if r.ReturnState == returnUnavailable {
+		d.WakeDisposition = unavailableOrigin()
+	}
 	if r.ReturnState == "queued" {
 		wakes, err := readWakeReceipts(ctx, tx, []string{r.ErrandID})
 		if err != nil {
@@ -220,7 +224,7 @@ func recordReportCandidate(ctx context.Context, tx *sqlx.Tx, r record, report ty
 	if r.Report == string(data) {
 		return nil
 	}
-	if r.State != "running" || r.Intent != "" {
+	if r.Phase != phaseStarting || r.Intent != "" || (r.State != "running" && r.State != "stop_unconfirmed") {
 		return ErrConflict
 	}
 	_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state='stopping',intent=?,report=? WHERE id=?"), report.Outcome, string(data), r.ErrandID)

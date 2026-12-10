@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/kandev/kandev/internal/agentctl/journal"
 	"github.com/kandev/kandev/internal/agentctl/types"
 	"github.com/kandev/kandev/internal/errands"
 	v1 "github.com/kandev/kandev/pkg/api/v1"
@@ -109,4 +110,22 @@ func (m *Manager) ReleaseWriter(ctx context.Context, id, token string, b types.W
 		m.RemoveExecution(id)
 	}
 	return nil
+}
+
+func (m *Manager) ReadStoppedJournal(ctx context.Context, a errands.Attempt, b types.WriterBoundary, after uint64) (journal.ReplayPage, error) {
+	rt, err := m.errandStandalone()
+	if err != nil {
+		return journal.ReplayPage{}, err
+	}
+	control, controlCtx, release, lease, err := rt.acquireControl(ctx)
+	if err != nil {
+		return journal.ReplayPage{}, err
+	}
+	defer release()
+	owner := ExecutionOwner{Kind: ExecutionOwnerErrand, ErrandID: a.ErrandID, AttemptID: a.ID}
+	page, err := control.ReadStoppedJournal(controlCtx, a.Token, types.WriterJournalRequest{ExecutionID: a.ExecutionID, SessionID: owner.inventoryID(""), AttemptID: a.ID, SubmissionID: a.SubmissionID, StreamID: a.StreamID, HarnessGeneration: 1, Boundary: b, After: after})
+	if lease != nil {
+		err = errors.Join(err, lease.CheckCurrent())
+	}
+	return page, err
 }

@@ -112,6 +112,9 @@ func (s *Store) reserve(ctx context.Context, o Origin, b Brief, p Profile, origi
 		if inc == "" {
 			return ErrUnavailable
 		}
+		if origin != nil && origin.Incarnation != inc {
+			return ErrConflict
+		}
 		var id, fingerprint string
 		err = tx.QueryRowContext(ctx, tx.Rebind(`SELECT id,fingerprint FROM errands WHERE session_id=? AND incarnation_id=? AND request_id=?`), o.SessionID, inc, b.RequestID).Scan(&id, &fingerprint)
 		if err == nil {

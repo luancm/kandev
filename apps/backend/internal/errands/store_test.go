@@ -150,7 +150,7 @@ func TestErrandOutputIsolation(t *testing.T) {
 		d, err := f.store.Cancel(ctx, f.origin, a.ErrandID)
 		require.NoError(t, err)
 		require.Equal(t, "stopping", d.State)
-		stop := errands.StopReceipt{Class: "linux_cgroup_v2", ErrandID: a.ErrandID, AttemptID: a.ID, ExecutionID: a.ExecutionID, Token: a.Token, Boundary: b, Reason: "report", PlacementClosed: true, StartsDrained: true, Empty: true}
+		stop := errands.StopReceipt{Class: "linux_cgroup_v2", ErrandID: a.ErrandID, AttemptID: a.ID, ExecutionID: a.ExecutionID, Token: a.Token, Boundary: b, Reason: "report", FinalCursor: 1, PlacementClosed: true, StartsDrained: true, Empty: true}
 		bad := stop
 		bad.Boundary.Manager = "different"
 		require.ErrorIs(t, f.store.ConfirmStop(ctx, bad), errands.ErrUnconfirmed)

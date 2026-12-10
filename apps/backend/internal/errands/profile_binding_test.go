@@ -92,3 +92,19 @@ func TestErrandProfileUpgradeKeepsPreviousSelection(t *testing.T) {
 		require.Equal(t, f.profile.Model, again.Model)
 	})
 }
+
+// @covers AC-TASKS-ERRANDS-001.2
+func TestErrandProfileRejectsReplayAcrossQualificationIncarnations(t *testing.T) {
+	withDatabases(t, func(t *testing.T, f *fixture) {
+		qualify := func(ctx context.Context, _, _ string, _ errands.Profile) (errands.Profile, error) {
+			f.pool.Writer().MustExec("UPDATE task_sessions SET queue_incarnation_id='replacement' WHERE id='parent'")
+			_, replay, err := f.store.Reserve(ctx, f.origin, f.brief, f.profile)
+			require.NoError(t, err)
+			require.False(t, replay)
+			return f.profile, nil
+		}
+		admission, err := f.store.Admit(t.Context(), f.origin, f.brief, qualify)
+		require.ErrorIs(t, err, errands.ErrConflict)
+		require.Empty(t, admission.ID)
+	})
+}

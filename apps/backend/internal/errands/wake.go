@@ -48,8 +48,14 @@ func readWakeReceipts(ctx context.Context, db sqlx.ExtContext, ids []string) (ma
 }
 
 func visibleReturn(state string, w WakeDisposition) string {
-	if w.State == "unavailable" {
+	if w.State == returnUnavailable {
 		return w.State
 	}
 	return state
+}
+
+const returnUnavailable = "unavailable"
+
+func unavailableOrigin() WakeDisposition {
+	return WakeDisposition{State: returnUnavailable, Reason: "origin_unavailable"}
 }

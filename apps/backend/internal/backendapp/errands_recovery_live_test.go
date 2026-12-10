@@ -65,6 +65,7 @@ func runRetainedCodex(t *testing.T, loseReceipt bool) {
 	f.write("resume.txt", []byte("retained result 476\n"))
 	id := f.awaitReturn("retained-1", "succeeded")
 	require.Contains(t, f.scalar("SELECT payload FROM errand_returns WHERE errand_id=?", id), "476")
+	require.Equal(t, "1", f.scalar(`SELECT count(*) FROM errand_attempts a WHERE a.errand_id=? AND a.cursor_seq>0 AND a.cursor_seq=json_extract(a.stop_receipt,'$.FinalCursor') AND a.cursor_seq=(SELECT count(*) FROM errand_events WHERE attempt_id=a.id)`, id))
 	observe("report")
 	if loseReceipt {
 		require.Equal(t, "RUNNING", f.scalar("SELECT state FROM task_sessions WHERE id=?", f.origin))

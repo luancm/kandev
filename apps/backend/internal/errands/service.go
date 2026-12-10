@@ -31,7 +31,7 @@ func (s *Store) StartWorkers(parent context.Context, runtime Runtime, log *logge
 	group.Go(func() {
 		timer := time.NewTicker(time.Second)
 		defer timer.Stop()
-		s.recoverBeforeLaunch(ctx, runtime, log, timer.C)
+		s.recoverBeforeLaunch(ctx, runtime, log, timer.C, &group)
 		for ctx.Err() == nil {
 			list, err := s.pendingOperations(ctx)
 			if err != nil && ctx.Err() == nil {
@@ -44,7 +44,7 @@ func (s *Store) StartWorkers(parent context.Context, runtime Runtime, log *logge
 				}
 				group.Go(func() {
 					defer busy.Delete(key)
-					if err := s.runOperation(ctx, runtime, op); err != nil && ctx.Err() == nil && !errors.Is(err, ErrConflict) {
+					if err := s.runOperation(ctx, runtime, op, log); err != nil && ctx.Err() == nil && !errors.Is(err, ErrConflict) {
 						log.Warn("errand operation pending", zap.String("attempt_id", op.ID), zap.String("operation", op.Operation), zap.Error(err))
 					}
 				})
@@ -59,9 +59,11 @@ func (s *Store) StartWorkers(parent context.Context, runtime Runtime, log *logge
 	return func() error { cancel(); group.Wait(); return nil }
 }
 
-func (s *Store) recoverBeforeLaunch(ctx context.Context, runtime Runtime, log *logger.Logger, tick <-chan time.Time) {
+func (s *Store) recoverBeforeLaunch(ctx context.Context, runtime Runtime, log *logger.Logger, tick <-chan time.Time, group *sync.WaitGroup) {
+	after := ""
 	for ctx.Err() == nil {
-		if err := s.recoverAttempts(ctx, runtime, log); err == nil {
+		visit := func(a Attempt) { group.Go(func() { s.retryRecovery(ctx, runtime, a, log) }) }
+		if err := s.visitRetained(ctx, &after, visit); err == nil {
 			return
 		} else if ctx.Err() == nil {
 			log.Warn("read retained errand attempts", zap.Error(err))
@@ -86,7 +88,7 @@ func (s *Store) pendingOperations(ctx context.Context) ([]operation, error) {
 	return list, err
 }
 
-func (s *Store) runOperation(ctx context.Context, rt Runtime, op operation) error {
+func (s *Store) runOperation(ctx context.Context, rt Runtime, op operation, log *logger.Logger) error {
 	if op.Operation == "stop" {
 		return s.StopWriter(ctx, op.Attempt, rt)
 	}
@@ -98,16 +100,19 @@ func (s *Store) runOperation(ctx context.Context, rt Runtime, op operation) erro
 		return errors.Join(err, s.finishUnallocated(ctx, op.Attempt))
 	}
 	b, launchErr := rt.AllocateErrand(ctx, w)
-	if !b.Valid() && errors.Is(launchErr, ErrNotAllocated) {
-		return errors.Join(launchErr, s.finishUnallocated(ctx, w.Attempt))
-	}
-	if b.Valid() {
-		if err := s.Bind(ctx, w.Attempt, b); err != nil {
-			return err
+	if !b.Valid() {
+		if errors.Is(launchErr, ErrNotAllocated) {
+			return errors.Join(launchErr, s.finishUnallocated(ctx, w.Attempt))
 		}
+		s.retryRecovery(ctx, rt, w.Attempt, log)
+		return launchErr
 	}
-	if launchErr != nil || !b.Valid() {
-		return errors.Join(launchErr, s.failWork(ctx, w.Attempt, b.Valid()))
+	if err := s.Bind(ctx, w.Attempt, b); err != nil {
+		s.retryRecovery(ctx, rt, w.Attempt, log)
+		return err
+	}
+	if launchErr != nil {
+		return errors.Join(launchErr, s.failWork(ctx, w.Attempt, true))
 	}
 	// The runtime invokes the SQL gate at its last prompt admission point.
 	if err := rt.PromptErrand(ctx, w, func(admitCtx context.Context) error { return s.Start(admitCtx, w.Attempt) }); err != nil {

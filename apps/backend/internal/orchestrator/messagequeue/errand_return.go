@@ -133,7 +133,11 @@ func retireRemovedErrand(ctx context.Context, tx *sqlx.Tx, msg QueuedMessage) er
 	if msg.QueuedBy != QueuedByServer || msg.Metadata[metadataManagedInputOrigin] != "errand" {
 		return nil
 	}
-	state, reason := ManagedInputStateCancelled, "user_removed"
+	return retireErrandReceipt(ctx, tx, msg, "user_removed")
+}
+
+func retireErrandReceipt(ctx context.Context, tx *sqlx.Tx, msg QueuedMessage, reason string) error {
+	state := ManagedInputStateCancelled
 	if msg.IsDeliveryAttempted() {
 		state, reason = ManagedInputStateUncertain, "dispatch_attempted_without_receipt"
 	}

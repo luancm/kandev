@@ -83,7 +83,10 @@ func (s *Store) ReadTaskSummaries(ctx context.Context, scope TaskScope, ids []st
 		return nil, err
 	}
 	var queued []string
-	for _, row := range out {
+	for i, row := range out {
+		if row.ReturnState == returnUnavailable {
+			out[i].WakeDisposition = unavailableOrigin()
+		}
 		if row.ReturnState == "queued" {
 			queued = append(queued, row.ID)
 		}
@@ -96,7 +99,11 @@ func (s *Store) ReadTaskSummaries(ctx context.Context, scope TaskScope, ids []st
 		return nil, err
 	}
 	for i := range out {
-		out[i].WakeDisposition = wakes[out[i].ID]
+		wake, ok := wakes[out[i].ID]
+		if !ok {
+			continue
+		}
+		out[i].WakeDisposition = wake
 		out[i].ReturnState = visibleReturn(out[i].ReturnState, out[i].WakeDisposition)
 	}
 	return out, nil

@@ -3481,8 +3481,11 @@ func (r *sqliteRepository) reserveHeadTx(
 			continue
 		}
 		ready, err := errandWakeReady(ctx, tx, msg, identity, false)
-		if err != nil || !ready {
+		if err != nil {
 			return nil, true, err
+		}
+		if !ready {
+			return nil, true, commitReservationDiscardIfNeeded(tx, discardedStaleReservation)
 		}
 		retainedDurable := msg.IsDurableDelivery()
 		blocked, err := r.editLeaseBlocksEntryTx(ctx, tx, sessionID, msg.ID)
@@ -3535,6 +3538,9 @@ func (r *sqliteRepository) discardStaleReservationHead(
 	msg *QueuedMessage,
 	storedMetadataJSON string,
 ) (bool, error) {
+	if identity != nil && msg.IsErrandReturn() {
+		return discardReplacedErrand(ctx, tx, *identity, msg)
+	}
 	if msg.IsDeliveryAttempted() && !isManagedInputQueueEntry(msg) {
 		result, err := tx.ExecContext(ctx, r.db.Rebind(`
 			DELETE FROM queued_messages

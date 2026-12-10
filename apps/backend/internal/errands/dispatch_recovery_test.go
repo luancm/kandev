@@ -26,7 +26,7 @@ func TestErrandReturnDispatchUncertainty(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, msg)
 		protocol, submission, _ := msg.DeliverySubmission()
-		require.Equal(t, messagequeue.DeliveryProtocolV1, protocol)
+		require.Equal(t, messagequeue.DeliveryProtocolPending, protocol)
 		require.NotEmpty(t, submission)
 		require.NoError(t, q.MarkDeliveryAttemptedForSession(ctx, id, []messagequeue.QueuedMessage{*msg}))
 		pool := f.reopen()
