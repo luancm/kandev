@@ -42,7 +42,34 @@ func cancelAttempt(ctx context.Context, tx *sqlx.Tx, r *record) error {
 	if err != nil || r.Phase != "reserved" {
 		return err
 	}
-	proof := StopReceipt{Class: "no_allocation", ErrandID: r.ErrandID, AttemptID: r.ID, ExecutionID: r.ExecutionID, Token: r.Token, Reason: "cancel", PlacementClosed: true, StartsDrained: true}
+	return settleUnallocated(ctx, tx, r, "cancel")
+}
+
+func (s *Store) finishUnallocated(ctx context.Context, a Attempt) error {
+	return s.worker(ctx, a.ErrandID, a.ID, a.ExecutionID, a.Token, func(tx *sqlx.Tx, r record) error {
+		if r.Phase != phaseAllocating || r.Boundary != "" {
+			return ErrConflict
+		}
+		if r.Intent == outcomeCancelled {
+			return settleUnallocated(ctx, tx, &r, "cancel")
+		}
+		if r.Intent != "" {
+			return ErrConflict
+		}
+		report, err := json.Marshal(types.ErrandReport{Outcome: "failed", Summary: "The worker could not start."})
+		if err != nil {
+			return err
+		}
+		r.Intent, r.Report = "failed", string(report)
+		if _, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET intent=?,report=? WHERE id=?"), r.Intent, r.Report, r.ErrandID); err != nil {
+			return err
+		}
+		return settleUnallocated(ctx, tx, &r, "launch")
+	})
+}
+
+func settleUnallocated(ctx context.Context, tx *sqlx.Tx, r *record, reason string) error {
+	proof := StopReceipt{Class: "no_allocation", ErrandID: r.ErrandID, AttemptID: r.ID, ExecutionID: r.ExecutionID, Token: r.Token, Reason: reason, PlacementClosed: true, StartsDrained: true}
 	return settle(ctx, tx, r, proof)
 }
 

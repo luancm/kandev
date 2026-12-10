@@ -254,3 +254,39 @@ LD_LIBRARY_PATH="$pgfixture/image/usr/lib/x86_64-linux-gnu" "$pgfixture/image/us
 ```
 
 The outstanding qualification needs a disposable Linux installation where agentctl alone controls placement and stop for this worker. The parent owns that prerequisite. Remaining work includes the protected public start and exact stop integration, cleanup fencing against that owner, and both live dirty-checkout runs. The shared-account host still rejects public worker launch.
+
+### Two-axis review of the public workflow, December 10
+
+Reviewed the cumulative `77f572ab9f...d01475dff6` change on `feature/prove-errands-on-a-d-y9s`. The current parent branch already included the reviewed head. Both reviewers found the cancellation window after the SQL allocation claim and before the first runtime call. A dispatcher that knows it never called the allocator can now settle that attempt with a no-allocation receipt. A typed rejection before instance creation supplies the same evidence. Ambiguous creation still retains the attachment.
+
+The other review corrections accept journal-sized worker frames, require evidence for a successful worker report, and bind pending permission interactions to the worker allocation lifetime. The deterministic SQLite public-dispatch test uses a mock ACP peer connected to the agentctl permission handler. The peer reads the dirty sentinel and requests permission to replace it. The blocked report references the durable request frame, including the observed byte count and requested edit. The original turn and queue incarnation receive one canonical report and admission receipt. Process teardown drains the interaction, late approval fails and the original bytes survive. The allocator and its boundary receipt are fixtures in this test. The separate real provider runs establish Linux writer containment.
+
+Three focused SQLite regressions initially failed on the reviewed code. The cancellation did not settle, a 70 KiB frame was rejected, and an evidence-free success was accepted. The first permission fixture using production teardown timed out waiting for the blocked return. The same fixture passed after binding the permission callback to instance admission. The public workflow, adjacent permission cases, authentication, retries, stream isolation and stop regressions passed the following serialized commands. The private PostgreSQL server used a Unix socket and was stopped after verification.
+
+```sh
+# From the repository root
+git status --short --branch
+git merge-base --is-ancestor 68573ca360 HEAD
+git merge-base --is-ancestor 77f572ab9f HEAD
+git diff --check 77f572ab9f...d01475dff6
+git diff --cached --check
+git diff --cached --name-only -- '*.go' | xargs -r gofmt -l
+
+cd apps/backend
+env GOMAXPROCS=2 GOMEMLIMIT=1GiB GOFLAGS=-p=1 go test -trimpath ./internal/errands -run 'TestErrand(CancelBeforeAllocationCall|TurnWithoutReportRequiresStop|AuthenticatedDispatch)$' -count=1
+env GOMAXPROCS=2 GOMEMLIMIT=1GiB GOFLAGS=-p=1 go test -trimpath ./internal/agentctl/server/process -run '^TestErrandHostWorktreePermissionWorkflow$' -count=1 -timeout=40s
+systemd-run --user --scope --quiet -p MemoryHigh=3G -p MemoryMax=4G -p MemorySwapMax=256M -p CPUQuota=150% env GOMAXPROCS=2 GOMEMLIMIT=1GiB GOFLAGS=-p=1 /tmp/wo01-pg-fZfTP063/test go test -trimpath -race -count=1 ./internal/errands ./internal/agentctl/server/process ./internal/agentctl/server/api ./internal/agent/runtime/lifecycle -run 'Test(Errand|InjectedKandevPermissionACPFlow)'
+```
+
+The final provider run on the revised product tree passed in 348.40 seconds. The successful edit reached parent session `8f70922d-e562-4a73-b1e3-fbf7b935b59d` once with canonical message `1a95da92-cf0a-4e2f-b7ca-ec83c506e681` and admission `667a330d-ca9a-4f0d-bc3b-173d31d37176`. Both receipt pairs survived restart. The worker stayed at 126 bytes during the post-stop observation while parent/sibling advanced from 106/268 to 120/284. The test checked the assigned edit, tracked and untracked sentinel bytes, two ordinary sessions, isolated worker output, and original-parent readback. The exact provider invocation is the resource-capped command at the start of Results. Its final log is `../evidence/wo01-single-user-20261210/review-final-provider.log`.
+
+Review correction commit `31023657ff` contains the production changes and regression fixtures. Both database adapters passed fresh, replay, CRUD, conflict and transaction conformance. SQL guard passed. The first changed-package lint hook timed out after five minutes with zero findings under the provider test's smaller resource cap. A serial retry with a 6 GiB hard memory limit passed lint, architecture, formatting and commit-message checks. The unindexed idle poll remains an advisory for the scaling owner. The walkthrough is ready for the parent at Review. The ownership ADR remains proposed.
+
+```sh
+# From apps/backend, with the disposable PostgreSQL fixture running
+systemd-run --user --scope --quiet -p MemoryHigh=3G -p MemoryMax=4G -p MemorySwapMax=256M -p CPUQuota=150% env GOMAXPROCS=2 GOMEMLIMIT=1GiB GOFLAGS=-p=1 /tmp/wo01-pg-fZfTP063/test go test -trimpath -race -count=1 -v ./internal/persistence/storeconformance -run '^TestStoreConformance$/.*/errands'
+env GOMAXPROCS=2 GOMEMLIMIT=1GiB GOFLAGS=-p=1 go run -trimpath ./cmd/sqlguard ./internal
+
+# From the repository root, after staging the explicit review paths
+systemd-run --user --scope --quiet -p MemoryHigh=5G -p MemoryMax=6G -p MemorySwapMax=256M -p CPUQuota=300% env GOMAXPROCS=3 GOMEMLIMIT=3GiB GOFLAGS=-p=1 git commit -m 'fix(errands): settle pre-allocation stops and retire blocked permissions'
+```

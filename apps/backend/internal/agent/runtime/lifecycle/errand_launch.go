@@ -52,11 +52,11 @@ func (m *Manager) errandStandalone() (*StandaloneExecutor, error) {
 func (m *Manager) AllocateErrand(ctx context.Context, w errands.Work) (types.WriterBoundary, error) {
 	standalone, err := m.errandStandalone()
 	if err != nil {
-		return types.WriterBoundary{}, err
+		return types.WriterBoundary{}, errors.Join(errands.ErrNotAllocated, err)
 	}
 	store := m.streamManager.errandFrames
 	if store == nil {
-		return types.WriterBoundary{}, errWriterContainment
+		return types.WriterBoundary{}, errors.Join(errands.ErrNotAllocated, errWriterContainment)
 	}
 	admission := &errandAdmission{store, w.Attempt}
 	req := &LaunchRequest{Owner: errandExecutionOwner(w), OwnerAdmission: admission, CandidateExecutionID: w.ExecutionID,
@@ -82,28 +82,28 @@ func (m *Manager) AllocateErrand(ctx context.Context, w errands.Work) (types.Wri
 func (m *Manager) launchErrand(ctx context.Context, req *LaunchRequest) (*AgentExecution, error) {
 	admission, w, err := m.resolveErrandAdmission(ctx, req)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(errands.ErrNotAllocated, err)
 	}
 	if err := m.verifyErrandCheckout(ctx, w); err != nil {
-		return nil, err
+		return nil, errors.Join(errands.ErrNotAllocated, err)
 	}
 	if m.executorAdmission != nil {
 		ctx, err = m.executorAdmission(ctx, w.Origin.SessionID, "", "")
 		if err != nil {
-			return nil, err
+			return nil, errors.Join(errands.ErrNotAllocated, err)
 		}
 	}
 	info, command, err := m.qualifiedErrandProfile(ctx, w.Origin.WorkspaceID, w.Profile.ID)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(errands.ErrNotAllocated, err)
 	}
 	agentConfig, err := m.resolveLaunchableAgent(info.AgentName)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(errands.ErrNotAllocated, err)
 	}
 	rt, err := m.errandStandalone()
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(errands.ErrNotAllocated, err)
 	}
 	execReq := &ExecutorCreateRequest{
 		InstanceID: w.ExecutionID, ProtectedCommand: command, ExecutorType: legacyExecutorTypeLocalPC,

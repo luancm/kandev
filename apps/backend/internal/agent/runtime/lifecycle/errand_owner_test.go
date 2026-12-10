@@ -60,6 +60,7 @@ func TestErrandLaunchRequiresWriterContainment(t *testing.T) {
 	for _, admission := range []OwnerAdmission{nil, allowRunOwner{}} {
 		req.OwnerAdmission = admission
 		_, err := mgr.Launch(t.Context(), req)
+		require.ErrorIs(t, err, errands.ErrNotAllocated)
 		require.ErrorContains(t, err, "errand writer containment is unavailable")
 		require.Zero(t, backend.createCount.Load())
 	}

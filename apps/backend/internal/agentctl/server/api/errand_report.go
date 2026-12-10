@@ -22,7 +22,7 @@ func (s *Server) registerErrandReportRoute() {
 	}
 	registry := mcpserver.NewMCPServer("errand_report", "1", mcpserver.WithToolCapabilities(false))
 	registry.AddTool(mcp.NewTool("complete_errand_kandev",
-		mcp.WithDescription("Submit the outcome and evidence from this errand."),
+		mcp.WithDescription("Submit the outcome of this errand. A successful report requires observed evidence."),
 		mcp.WithString("outcome", mcp.Required(), mcp.Enum("succeeded", "blocked", "failed")),
 		mcp.WithString("summary", mcp.Required()),
 		mcp.WithArray("evidence", mcp.WithStringItems(), mcp.MaxItems(50)),

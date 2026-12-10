@@ -13,6 +13,9 @@ import (
 	"go.uber.org/zap"
 )
 
+// ErrNotAllocated identifies a launch rejected before the runtime attempted instance creation.
+var ErrNotAllocated = errors.New("instance allocation was never attempted")
+
 type Runtime interface {
 	WriterControl
 	AllocateErrand(context.Context, Work) (Boundary, error)
@@ -76,9 +79,12 @@ func (s *Store) runOperation(ctx context.Context, rt Runtime, op operation) erro
 	}
 	w, err := s.LaunchWork(ctx, op.Attempt)
 	if err != nil {
-		return err
+		return errors.Join(err, s.finishUnallocated(ctx, op.Attempt))
 	}
 	b, launchErr := rt.AllocateErrand(ctx, w)
+	if !b.Valid() && errors.Is(launchErr, ErrNotAllocated) {
+		return errors.Join(launchErr, s.finishUnallocated(ctx, w.Attempt))
+	}
 	if b.Valid() {
 		if err := s.Bind(ctx, w.Attempt, b); err != nil {
 			return err
