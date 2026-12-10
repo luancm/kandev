@@ -1,5 +1,13 @@
 import { test, expect } from "../../fixtures/test-base";
-import { makeErrandTask, outputMarker, revokeErrandScope } from "./errand-fixture";
+import {
+  blockedReport,
+  errandReadingPosition,
+  makeErrandTask,
+  outputMarker,
+  retainBlockedReport,
+  revokeErrandScope,
+  seedErrand,
+} from "./errand-fixture";
 
 // @covers AC-TASKS-ERRANDS-006.1
 // @covers AC-TASKS-ERRANDS-006.2
@@ -9,11 +17,15 @@ test("inspect paged errand output and request cancellation from the parent conve
   backend,
   testPage,
 }, testInfo) => {
-  const { task, id, cleanup } = await makeErrandTask(apiClient, seedData, backend);
+  const { task, id, cleanup } = await makeErrandTask(apiClient, seedData, backend, true);
   try {
     await testPage.goto(`/t/${task.id}`);
     const entry = testPage.getByTestId("errand-entry");
+    await entry.evaluate((element) => element.scrollIntoView({ block: "center" }));
     await expect(entry).toContainText("fixture-model");
+    const beforeInspect = await errandReadingPosition(entry);
+    expect(beforeInspect.scrollTop).toBeGreaterThan(0);
+    expect(beforeInspect.remaining).toBeGreaterThan(0);
     await expect(testPage.getByText(outputMarker, { exact: true })).toHaveCount(0);
     await entry.getByRole("button", { name: "Inspect" }).click();
     const detail = testPage.getByTestId("errand-desktop-detail");
@@ -38,6 +50,11 @@ test("inspect paged errand output and request cancellation from the parent conve
     await detail.getByRole("button", { name: "Close", exact: true }).click();
     await expect(detail).toHaveCount(0);
     await expect(entry.getByRole("button", { name: "Inspect" })).toBeFocused();
+    await expect
+      .poll(async () =>
+        Math.abs((await errandReadingPosition(entry)).offset - beforeInspect.offset),
+      )
+      .toBeLessThan(3);
     await expect(testPage).toHaveURL(new RegExp(`/t/${task.id}(?:\\?|$)`));
   } finally {
     cleanup();
@@ -108,6 +125,7 @@ test("reauthorize the selected worker page across recovery and scope loss", asyn
     expect(await (await retry).json()).toMatchObject({ errand_id: id, state: "stop_unconfirmed" });
     await testPage.screenshot({ path: testInfo.outputPath("errand-desktop-recovery.png") });
 
+    await retryStop.focus();
     await context.setOffline(true);
     await backend.restart();
     await expect(detail.getByRole("status")).toHaveText("Reconnecting...");
@@ -120,10 +138,78 @@ test("reauthorize the selected worker page across recovery and scope loss", asyn
     await expect(detail.getByRole("status")).toHaveText("Errand unavailable.");
     await expect(detail.getByText(outputMarker, { exact: true })).toHaveCount(0);
     await expect(detail.getByRole("button", { name: "Retry stop" })).toHaveCount(0);
-    await detail.getByRole("button", { name: "Close", exact: true }).press("Escape");
+    await expect(detail.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+    await testPage.keyboard.press("Escape");
     await expect(inspect).toBeFocused();
   } finally {
     await context.setOffline(false);
+    cleanup();
+  }
+});
+
+// @covers AC-TASKS-ERRANDS-006.2, AC-TASKS-ERRANDS-007.1
+test("evicts an open settled report when a refreshed batch denies its scope", async ({
+  apiClient,
+  seedData,
+  backend,
+  testPage,
+}) => {
+  const { task, sessionId, id, cleanup } = await makeErrandTask(apiClient, seedData, backend);
+  const sibling = seedErrand(backend, task.id, sessionId);
+  try {
+    retainBlockedReport(backend, id);
+    await testPage.goto(`/t/${task.id}`);
+    const settled = testPage.getByTestId("errand-entry").filter({ hasText: blockedReport.summary });
+    await settled.getByRole("button", { name: "Inspect" }).click();
+    const detail = testPage.getByTestId("errand-desktop-detail");
+    await expect(detail).toContainText("Return unavailable");
+    await expect(detail).toContainText("Worker observation 1");
+
+    revokeErrandScope(backend, id);
+    const other = testPage.getByTestId("errand-entry").filter({ hasText: "Running" });
+    await other.getByRole("button", { name: "Cancel errand" }).click();
+    await expect(
+      testPage.getByTestId("errand-entry").getByText("Errand unavailable."),
+    ).toBeVisible();
+    await expect(detail).toContainText("Errand unavailable.");
+    await expect(detail).not.toContainText(blockedReport.summary);
+    await expect(detail).not.toContainText("Worker observation 1");
+  } finally {
+    sibling.cleanup();
+    cleanup();
+  }
+});
+
+// @covers AC-TASKS-ERRANDS-007.1
+test("discards the parent summary while revalidating an output denial", async ({
+  apiClient,
+  seedData,
+  backend,
+  testPage,
+}) => {
+  const { task, id, cleanup } = await makeErrandTask(apiClient, seedData, backend);
+  const batch = `**/api/v1/tasks/${task.id}/errands?*`;
+  const hold = Promise.withResolvers<void>();
+  try {
+    retainBlockedReport(backend, id);
+    await testPage.goto(`/t/${task.id}`);
+    const entry = testPage.getByTestId("errand-entry");
+    await expect(entry).toContainText("Return unavailable");
+    await entry.getByRole("button", { name: "Inspect" }).click();
+    const detail = testPage.getByTestId("errand-desktop-detail");
+    await expect(detail).toContainText("Worker observation 1");
+
+    await testPage.route(batch, async (route) => {
+      await hold.promise;
+      await route.continue();
+    });
+    revokeErrandScope(backend, id);
+    await detail.getByRole("button", { name: "Load more" }).click();
+    await expect(detail).toContainText("Errand unavailable.");
+    await expect(entry).not.toContainText(blockedReport.summary);
+  } finally {
+    hold.resolve();
+    await testPage.unrouteAll({ behavior: "wait" });
     cleanup();
   }
 });

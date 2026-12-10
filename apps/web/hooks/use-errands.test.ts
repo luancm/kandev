@@ -114,6 +114,31 @@ it("reauthorizes visible summaries after reconnect even when a return is settled
   await waitFor(() => expect(result.current.snapshot.errand).toBeNull());
 });
 
+// @covers AC-TASKS-ERRANDS-007.1
+it("clears cached summaries on denial and fences an outstanding batch", async () => {
+  const read = vi.mocked(readErrandSummaries);
+  const stale = Promise.withResolvers<(typeof detail)[]>();
+  const fresh = Promise.withResolvers<(typeof detail)[]>();
+  read
+    .mockResolvedValueOnce([detail])
+    .mockReturnValueOnce(stale.promise)
+    .mockReturnValueOnce(fresh.promise);
+  const { result } = renderHook(() => useErrandSummaries("parent", true));
+  act(() => result.current.markVisible("errand", true));
+  await waitFor(() => expect(result.current.snapshot.errand).toEqual(detail));
+
+  act(() => result.current.refresh());
+  expect(read).toHaveBeenCalledTimes(2);
+  act(() => result.current.invalidate());
+  expect(result.current.snapshot).toEqual({});
+  expect(read).toHaveBeenCalledTimes(3);
+
+  await act(() => stale.resolve([detail]));
+  expect(result.current.snapshot).toEqual({});
+  await act(() => fresh.resolve([]));
+  expect(result.current.snapshot.errand).toBeNull();
+});
+
 const firstPage = {
   items: [{ sequence: 1, offset: 0, kind: "message_chunk", text: "partial output" }],
   next_cursor: "page-two",

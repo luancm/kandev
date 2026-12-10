@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { IconArrowLeft, IconX } from "@tabler/icons-react";
 import { Button } from "@kandev/ui/button";
@@ -354,28 +347,33 @@ function ErrandPhoneDetail({
 export function ErrandDetailSurface({
   taskId,
   id,
+  summaryDenied,
   close,
   refresh,
+  invalidateSummaries,
 }: {
   taskId: string;
   id: string;
+  summaryDenied: boolean;
   close: () => void;
   refresh: () => void;
+  invalidateSummaries: () => void;
 }) {
-  const { t } = useTranslation();
   const { isMobile } = useResponsiveBreakpoint();
   const [revision, setRevision] = useState(0);
-  const closeButton = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    if (!isMobile) closeButton.current?.focus({ preventScroll: true });
-  }, [isMobile]);
   const connected = useAppStore((state) => state.connection.status === "connected");
-  const state = useErrandDetail(taskId, id, revision, connected);
-  const output = useErrandOutput(taskId, id, state.kind === "ready", state.kind === "unavailable");
-  const denied = state.kind === "unavailable" || output.error === "unavailable";
-  useEffect(() => {
-    if (denied) refresh();
-  }, [denied, refresh]);
+  const state = useErrandDetail(taskId, id, revision, connected && !summaryDenied);
+  const output = useErrandOutput(
+    taskId,
+    id,
+    state.kind === "ready",
+    summaryDenied || state.kind === "unavailable",
+  );
+  const readDenied = state.kind === "unavailable" || output.error === "unavailable";
+  const denied = summaryDenied || readDenied;
+  useLayoutEffect(() => {
+    if (readDenied) invalidateSummaries();
+  }, [readDenied, invalidateSummaries]);
   const body =
     state.kind === "ready" && !denied ? (
       <ErrandDetailBody
@@ -400,9 +398,41 @@ export function ErrandDetailSurface({
     </div>
   );
   if (isMobile) return <ErrandPhoneDetail heading={heading} body={body} close={close} />;
+  return <ErrandDesktopDetail heading={heading} body={body} close={close} />;
+}
+
+function ErrandDesktopDetail({
+  heading,
+  body,
+  close,
+}: {
+  heading: ReactNode;
+  body: ReactNode;
+  close: () => void;
+}) {
+  const { t } = useTranslation();
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const focusedControl = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    closeButton.current?.focus({ preventScroll: true });
+  }, []);
+  useLayoutEffect(() => {
+    const previous = focusedControl.current;
+    if (previous && !previous.isConnected && document.activeElement === document.body) {
+      closeButton.current?.focus({ preventScroll: true });
+    }
+  });
   return (
     <aside
       aria-label={t("task:errandDetail")}
+      onFocusCapture={(event) => {
+        focusedControl.current = event.target as HTMLElement;
+      }}
+      onBlurCapture={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+          focusedControl.current = null;
+        }
+      }}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         event.preventDefault();

@@ -48,7 +48,11 @@ export function ErrandConversationScope({
   const [active, setActive] = useState<{ id: string; incarnation?: string }>();
   const trigger = useRef<HTMLButtonElement>(null);
   const connected = useAppStore((state) => state.connection.status === "connected");
-  const { snapshot, markVisible, refresh } = useErrandSummaries(taskId, connected, incarnation);
+  const { snapshot, markVisible, refresh, invalidate } = useErrandSummaries(
+    taskId,
+    connected,
+    incarnation,
+  );
   const inspect = useCallback(
     (id: string, button: HTMLButtonElement) => {
       trigger.current = button;
@@ -74,8 +78,10 @@ export function ErrandConversationScope({
             key={active.id}
             taskId={taskId}
             id={active.id}
+            summaryDenied={snapshot[active.id] === null}
             close={close}
             refresh={refresh}
+            invalidateSummaries={invalidate}
           />
         )}
       </div>
