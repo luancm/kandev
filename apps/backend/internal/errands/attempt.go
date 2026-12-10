@@ -9,10 +9,7 @@ import (
 	"github.com/kandev/kandev/internal/mcp/scope"
 )
 
-type Boundary struct {
-	Manager, Boot, SliceInvocation, ServiceInvocation string
-	Device, DirectoryInode, EventsInode               uint64
-}
+type Boundary = types.WriterBoundary
 
 type StopReceipt struct {
 	Class, ErrandID, AttemptID, ExecutionID, Token, Reason string
@@ -147,13 +144,9 @@ func (s *Store) BeginAllocation(ctx context.Context, a Attempt) error {
 	})
 }
 
-func (b Boundary) valid() bool {
-	return b.Manager != "" && b.Boot != "" && b.SliceInvocation != "" && b.ServiceInvocation != "" && b.Device != 0 && b.DirectoryInode != 0 && b.EventsInode != 0
-}
-
 // Bind retains the precise late allocation even if cancellation has already won.
 func (s *Store) Bind(ctx context.Context, a Attempt, b Boundary) error {
-	if !b.valid() {
+	if !b.Valid() {
 		return ErrUnconfirmed
 	}
 	return s.worker(ctx, a.ErrandID, a.ID, a.ExecutionID, a.Token, func(tx *sqlx.Tx, r record) error {

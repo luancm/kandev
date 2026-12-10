@@ -21,6 +21,9 @@ func (m *Manager) MCPServersForSession(requested []types.McpServer) ([]types.Mcp
 		}
 		return []types.McpServer{server}, nil
 	}
+	if m != nil && m.cfg != nil && m.cfg.WriterAllocationToken != "" {
+		return nil, nil
+	}
 	if m == nil || m.cfg == nil || m.cfg.McpProfile == nil {
 		return append([]types.McpServer(nil), requested...), nil
 	}
@@ -70,7 +73,7 @@ func (m *Manager) canonicalManagedMCPServers() []types.McpServer {
 }
 
 func (m *Manager) adapterMCPServers() ([]adapter.McpServerConfig, error) {
-	if m.cfg.ErrandAttempt == nil && !m.RequiresManagedToolPolicy() {
+	if m.cfg.WriterAllocationToken == "" && m.cfg.ErrandAttempt == nil && !m.RequiresManagedToolPolicy() {
 		servers := make([]adapter.McpServerConfig, len(m.cfg.McpServers))
 		for i, server := range m.cfg.McpServers {
 			servers[i] = adapter.McpServerConfig{
@@ -94,7 +97,7 @@ func (m *Manager) adapterMCPServers() ([]adapter.McpServerConfig, error) {
 }
 
 func (m *Manager) adapterAutoApprove() bool {
-	return m.cfg.AutoApprovePermissions && m.cfg.ErrandAttempt == nil && !m.RequiresManagedToolPolicy()
+	return m.cfg.AutoApprovePermissions && m.cfg.WriterAllocationToken == "" && m.cfg.ErrandAttempt == nil && !m.RequiresManagedToolPolicy()
 }
 
 func (m *Manager) RequiresManagedToolPolicy() bool {

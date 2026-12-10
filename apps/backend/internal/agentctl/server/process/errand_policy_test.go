@@ -33,3 +33,18 @@ func TestErrandInstancePolicy(t *testing.T) {
 	require.Equal(t, servers[0].URL, configured[0].URL)
 	require.Equal(t, servers[0].Headers, configured[0].Headers)
 }
+
+// A receiver binding alone cannot authorize an ordinary process launch.
+func TestErrandStartRequiresProtectedLaunch(t *testing.T) {
+	cfg, err := (&config.Config{}).NewInstanceConfig(43210, &config.InstanceOverrides{
+		InstanceID: "execution", ScopedMCPRoutes: true, AgentType: "codex-acp", Protocol: agent.ProtocolACP,
+		ErrandAttempt: &types.ErrandAttempt{ErrandID: "errand", AttemptID: "attempt", SubmissionID: "submission", AllocationToken: "allocation"},
+	})
+	require.NoError(t, err)
+	cfg.AgentArgs = fixtureArgs()
+	cfg.WorkDir = t.TempDir()
+	mgr := NewManager(cfg, newTestLogger(t))
+	t.Cleanup(func() { _ = mgr.StopForTeardown(t.Context()) })
+	require.ErrorContains(t, mgr.Start(t.Context()), "protected launch")
+	require.Zero(t, mgr.ProcessGeneration())
+}

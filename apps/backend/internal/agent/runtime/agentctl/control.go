@@ -59,7 +59,8 @@ type McpServerConfig struct {
 
 // CreateInstanceRequest contains the parameters for creating a new agent instance.
 type CreateInstanceRequest struct {
-	ErrandAttempt *agentctltypes.ErrandAttempt `json:"errand_attempt,omitempty"`
+	WriterAllocationToken string                       `json:"writer_allocation_token,omitempty"`
+	ErrandAttempt         *agentctltypes.ErrandAttempt `json:"errand_attempt,omitempty"`
 
 	ID                         string              `json:"id,omitempty"`
 	ScopedMCPRoutes            bool                `json:"scoped_mcp_routes,omitempty"`

@@ -1,0 +1,27 @@
+allowed_sandbox_modes = ["read-only","workspace-write"]
+allowed_approval_policies = ["on-request", "never"]
+allowed_web_search_modes = []
+allow_managed_hooks_only = true
+allow_browser_and_computer_use = false
+allow_remote_control = false
+
+[mcp_servers]
+
+[features]
+apps = false
+plugins = false
+multi_agent = false
+multi_agent_v2 = false
+computer_use = false
+browser_use = false
+in_app_browser = false
+browser_use_external = false
+code_mode = false
+code_mode_host = true
+hooks = false
+workspace_dependencies = false
+skill_mcp_dependency_install = false
+enable_mcp_apps = false
+image_generation = false
+daemon_auto_start = false
+mcp_connection_sharing = false

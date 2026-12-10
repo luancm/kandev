@@ -66,7 +66,7 @@ func settle(ctx context.Context, tx *sqlx.Tx, r *record, receipt StopReceipt) er
 }
 
 func (p StopReceipt) confirmedEmpty() bool {
-	return p.Class == "linux_cgroup_v2" && p.PlacementClosed && p.StartsDrained && p.Empty && p.Boundary.valid()
+	return p.Class == "linux_cgroup_v2" && p.PlacementClosed && p.StartsDrained && p.Empty && p.Boundary.Valid()
 }
 
 // ConfirmStop accepts evidence only from the internal runtime owner. A worker

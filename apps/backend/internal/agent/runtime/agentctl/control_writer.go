@@ -1,0 +1,70 @@
+package client
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+
+	"github.com/kandev/kandev/internal/agentctl/types"
+)
+
+func (c *ControlClient) WriterStatus(ctx context.Context, id, token string) (types.WriterStatus, error) {
+	return c.writerRequest(ctx, id, token, "status", nil)
+}
+
+func (c *ControlClient) StopWriter(ctx context.Context, id, token string) (types.WriterStatus, error) {
+	return c.writerRequest(ctx, id, token, "stop", nil)
+}
+
+func (c *ControlClient) ReleaseWriter(ctx context.Context, id, token string, b types.WriterBoundary) error {
+	_, err := c.writerRequest(ctx, id, token, "release", &b)
+	return err
+}
+
+func (c *ControlClient) writerRequest(ctx context.Context, id, token, op string, b *types.WriterBoundary) (types.WriterStatus, error) {
+	var out types.WriterStatus
+	if id == "" || token == "" {
+		return out, errors.New("protected writer requires an allocation identity")
+	}
+	var body bytes.Buffer
+	if b != nil {
+		if err := json.NewEncoder(&body).Encode(b); err != nil {
+			return out, err
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/v1/instances/"+url.PathEscape(id)+"/writer/"+op, &body)
+	if err != nil {
+		return out, err
+	}
+	req.Header.Set(types.WriterAllocationHeader, token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return out, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return out, fmt.Errorf("protected writer %s unconfirmed (HTTP %d)", op, resp.StatusCode)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return out, err
+	}
+	return out, validateWriterStatus(out, id, token, op)
+}
+
+func validateWriterStatus(s types.WriterStatus, id, token, op string) error {
+	if op == "release" {
+		return nil
+	}
+	if !s.Boundary.Valid() || s.ExecutionID != id || s.AllocationToken != token {
+		return errors.New("protected writer response lacks matching identity")
+	}
+	if op == "stop" && (!s.Stopped || !s.PlacementClosed || !s.StartsDrained || !s.Empty) {
+		return errors.New("protected writer response lacks stop evidence")
+	}
+	return nil
+}
