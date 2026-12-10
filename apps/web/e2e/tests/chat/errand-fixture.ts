@@ -2,7 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import type { BackendContext } from "../../fixtures/backend";
-import type { SeedData } from "../../fixtures/test-base";
+import { expect, type SeedData } from "../../fixtures/test-base";
+import { waitForFiniteAnimations } from "../../helpers/animations";
 import type { ApiClient } from "../../helpers/api-client";
 import { DatabaseSync } from "../../helpers/node-sqlite";
 import { waitForAgentMessage } from "../../helpers/session";
@@ -22,7 +23,25 @@ export async function holdInitialErrandDetail(page: Page, taskId: string, errand
     },
     { times: 1 },
   );
-  return { requested: requested.promise, release: hold.resolve };
+  return {
+    release: hold.resolve,
+    async captureLoading(detail: Locator, label: string, screenshotPath: string) {
+      await requested.promise;
+      await expect(detail.getByRole("status")).toHaveText(label);
+      const scroll = detail.getByTestId("errand-detail-scroll");
+      const skeletons = scroll.locator('[data-slot="skeleton"]');
+      await expect(skeletons.first()).toBeInViewport();
+      await waitForFiniteAnimations(detail);
+      await page.screenshot({ path: screenshotPath, animations: "disabled" });
+      const loadingTop = await scroll.evaluate((element) => element.getBoundingClientRect().top);
+      hold.resolve();
+      return async () => {
+        await expect(skeletons).toHaveCount(0);
+        const readyTop = await scroll.evaluate((element) => element.getBoundingClientRect().top);
+        expect(readyTop).toBeCloseTo(loadingTop, 0);
+      };
+    },
+  };
 }
 
 export function errandReadingPosition(entry: Locator) {

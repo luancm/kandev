@@ -412,7 +412,7 @@ export function ErrandDetailSurface({
     />
   );
   const heading = (detail || (!denied && state.kind === "loading")) && (
-    <div className="space-y-1 px-3 pb-2 [overflow-wrap:anywhere]">
+    <div className="min-h-17 space-y-1 px-3 pb-2 [overflow-wrap:anywhere]">
       {detail ? (
         <>
           <h3 className="line-clamp-2 text-sm font-semibold">{detail.brief.name}</h3>

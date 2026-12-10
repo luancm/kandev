@@ -208,3 +208,24 @@ git diff --check
 ```
 
 Delivery is local. Parent integration and the separate scaling work order follow this handoff.
+
+### 03b follow-up review · Loading layout stability
+
+Fresh Standards and Spec reviews covered `34e640491b...bb151b80d9` on `feature/finish-errand-recove-szc`. The local parent branch integrated that exact follow-up in `6a2d3eeca8`. Both reviews found that the original fixture wrapped metadata to two lines and missed the loading-to-ready shift when it fits on one line. Chromium at 1600 × 720 reproduced the scroll region moving from y=185 to y=165. The bounded fix gives the loading and loaded headings the same minimum height while letting longer text wrap. The two browser cases now share the loading check and wait for finite animations before sampling geometry.
+
+Review evidence is under `evidence/03b/loading-skeleton/` in the task workspace. `review-red.log` contains the failing geometry assertion. The original [03a handoff](#03a--first-contributor-interaction) and [03b recovery handoff](#03b--recovery-and-accessibility) record the backend, live-provider, authorization and focus verification.
+
+After rebuilding the web bundle, Chromium passed 8/8 and Pixel 5 passed 3/3 in sequence against the retained backend artifacts. The scroll start stayed steady in the compact English case at 1600 × 720 and the wrapped Portuguese case at 393 × 727. The suite also rechecked the 767/768 px boundary, authorized reconnect and denial, keyboard focus, and phone Back with a 34 px bottom inset and minimum 44 px action targets. Vitest passed 7/7. Typecheck, changed-file Oxlint, i18n, documentation and whitespace checks passed. `review-fix-*.log` contains the verification and commit hook receipts.
+
+```bash
+cd apps/web
+review_evidence=../../../evidence/03b/loading-skeleton
+bash "$review_evidence/../verify-scope.sh" bash -c 'pnpm exec prettier --write components/task/chat/errands/errand-detail.tsx e2e/tests/chat/errand-fixture.ts e2e/tests/chat/errands.spec.ts e2e/tests/chat/mobile-errands.spec.ts && pnpm exec oxlint -c oxlint.config.mjs --deny-warnings components/task/chat/errands/errand-detail.tsx e2e/tests/chat/errand-fixture.ts e2e/tests/chat/errands.spec.ts e2e/tests/chat/mobile-errands.spec.ts && pnpm exec vitest run hooks/use-errands.test.ts && pnpm run typecheck && pnpm run i18n:check'
+bash "$review_evidence/../verify-scope.sh" pnpm run build:e2e
+bash "$review_evidence/../verify-scope.sh" bash "$review_evidence/../verify-browser.sh" chromium --output "$review_evidence/review-fix-chromium"
+bash "$review_evidence/../verify-scope.sh" bash "$review_evidence/../verify-browser.sh" mobile-chrome --output "$review_evidence/review-fix-mobile"
+cd ../..
+node scripts/validate-public-docs.mjs
+python3 scripts/list-docs.py validate
+git diff --check
+```
