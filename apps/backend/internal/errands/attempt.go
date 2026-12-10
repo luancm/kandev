@@ -9,6 +9,10 @@ import (
 	"github.com/kandev/kandev/internal/mcp/scope"
 )
 
+const outcomeCancelled = "cancelled"
+const phaseAllocating = "allocating"
+const phaseBound = "bound"
+
 type Boundary = types.WriterBoundary
 
 type StopReceipt struct {
@@ -57,6 +61,9 @@ const ownedRecord = `SELECT a.id,a.errand_id,a.token,a.phase,a.environment_id,a.
 
 func (r record) detail() (Detail, error) {
 	d := Detail{ID: r.ErrandID, State: r.State, Phase: r.Phase, Profile: r.Profile, Model: r.Model, ReturnState: r.ReturnState, ReceiptID: r.ReceiptID}
+	if r.Phase == "released" {
+		d.Phase = "settled"
+	}
 	if err := json.Unmarshal([]byte(r.Brief), &d.Brief); err != nil {
 		return Detail{}, err
 	}
@@ -157,7 +164,7 @@ func (s *Store) Bind(ctx context.Context, a Attempt, b Boundary) error {
 		if r.Boundary == string(data) {
 			return nil
 		}
-		if r.Phase != "allocating" || r.Boundary != "" {
+		if r.Phase != phaseAllocating || r.Boundary != "" {
 			return ErrConflict
 		}
 		_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errand_attempts SET phase='bound',slice_invocation=?,service_invocation=?,boundary=? WHERE id=?"), b.SliceInvocation, b.ServiceInvocation, string(data), a.ID)
@@ -167,7 +174,7 @@ func (s *Store) Bind(ctx context.Context, a Attempt, b Boundary) error {
 
 func (s *Store) Start(ctx context.Context, a Attempt) error {
 	return s.worker(ctx, a.ErrandID, a.ID, a.ExecutionID, a.Token, func(tx *sqlx.Tx, r record) error {
-		if r.Phase != "bound" {
+		if r.Phase != phaseBound {
 			return ErrConflict
 		}
 		if err := checkLaunch(ctx, tx, r); err != nil {

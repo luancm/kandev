@@ -477,6 +477,7 @@ type Repos struct {
 
 // Service provides task business logic
 type Service struct {
+	errandCleanupFence              func(context.Context, string) error
 	workspaceCollaboration          WorkspaceCollaborationBoundary
 	workspaceCollaborationStore     WorkspaceCollaborationStore
 	executorIdentityResolver        func(context.Context, string) (authn.Identity, bool)
@@ -1223,4 +1224,15 @@ type RepoCloneLocation interface {
 // implicit discovery root.
 func (s *Service) SetRepoCloneLocation(loc RepoCloneLocation) {
 	s.repoCloneLocation = loc
+}
+
+func (s *Service) fenceErrandWriters(ctx context.Context, taskID string) error {
+	if s.errandCleanupFence == nil {
+		return nil
+	}
+	return s.errandCleanupFence(ctx, taskID)
+}
+
+func (s *Service) SetErrandCleanupFence(f func(context.Context, string) error) {
+	s.errandCleanupFence = f
 }

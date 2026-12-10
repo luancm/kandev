@@ -50,7 +50,7 @@ func (s *Store) Read(ctx context.Context, o Origin, id string, after int64, limi
 }
 
 func (s *Store) RecordFrame(ctx context.Context, a Attempt, event streams.AgentEvent) error {
-	if event.DeliverySequence == 0 || event.DeliverySequence > math.MaxInt64 || event.DeliveryStreamID != a.StreamID || event.DeliverySubmissionID != a.SubmissionID {
+	if event.DeliverySequence == 0 || event.DeliverySequence > math.MaxInt64 || event.DeliveryStreamID != a.StreamID || (event.DeliverySubmissionID != a.SubmissionID && !attemptSetupFrame(event)) {
 		return ErrConflict
 	}
 	seq := int64(event.DeliverySequence)
@@ -63,11 +63,11 @@ func (s *Store) RecordFrame(ctx context.Context, a Attempt, event streams.AgentE
 		return ErrConflict
 	}
 	return s.worker(ctx, a.ErrandID, a.ID, a.ExecutionID, a.Token, func(tx *sqlx.Tx, r record) error {
-		return appendOwnedFrame(ctx, tx, r, a, seq, frame, event.Type)
+		return appendOwnedFrame(ctx, tx, r, a, seq, frame, event)
 	})
 }
 
-func appendOwnedFrame(ctx context.Context, tx *sqlx.Tx, r record, a Attempt, seq int64, frame, eventType string) error {
+func appendOwnedFrame(ctx context.Context, tx *sqlx.Tx, r record, a Attempt, seq int64, frame string, event streams.AgentEvent) error {
 	last, err := ownedFrameCursor(ctx, tx, r, a)
 	if err != nil {
 		return err
@@ -82,7 +82,8 @@ func appendOwnedFrame(ctx context.Context, tx *sqlx.Tx, r record, a Attempt, seq
 		}
 		return nil
 	}
-	if seq != last+1 || r.Phase != "starting" {
+	setup := attemptSetupFrame(event) && (r.Phase == phaseAllocating || r.Phase == phaseBound)
+	if seq != last+1 || (r.Phase != "starting" && !setup) {
 		return ErrConflict
 	}
 	_, err = tx.ExecContext(ctx, tx.Rebind("INSERT INTO errand_events(attempt_id,stream_id,sequence,frame) VALUES(?,?,?,?)"), a.ID, a.StreamID, seq, frame)
@@ -90,14 +91,27 @@ func appendOwnedFrame(ctx context.Context, tx *sqlx.Tx, r record, a Attempt, seq
 		return err
 	}
 	_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errand_attempts SET cursor_seq=? WHERE id=?"), seq, a.ID)
-	if err != nil || eventType != streams.EventTypePermissionRequest || r.Intent != "" {
+	if err != nil || r.Intent != "" {
 		return err
 	}
-	return recordReportCandidate(ctx, tx, r, types.ErrandReport{
-		Outcome: "blocked", Summary: "The worker requested permission.",
-		Evidence:       []string{fmt.Sprintf("See output frame %d for the permission request.", seq)},
-		DecisionNeeded: "Review the requested action before starting another errand.",
-	})
+	return recordTerminalFrame(ctx, tx, r, event.Type, seq)
+}
+
+func recordTerminalFrame(ctx context.Context, tx *sqlx.Tx, r record, kind string, seq int64) error {
+	switch kind {
+	case streams.EventTypePermissionRequest:
+		return recordReportCandidate(ctx, tx, r, types.ErrandReport{
+			Outcome: "blocked", Summary: "The worker requested permission.",
+			Evidence:       []string{fmt.Sprintf("See output frame %d for the permission request.", seq)},
+			DecisionNeeded: "Review the requested action before starting another errand.",
+		})
+	case streams.EventTypeComplete, streams.EventTypeError:
+		return recordReportCandidate(ctx, tx, r, types.ErrandReport{
+			Outcome: "failed", Summary: "The worker ended its prompt without submitting a report.",
+			Evidence: []string{fmt.Sprintf("See terminal output frame %d.", seq)},
+		})
+	}
+	return nil
 }
 
 func ownedFrameCursor(ctx context.Context, tx *sqlx.Tx, r record, a Attempt) (int64, error) {
@@ -121,4 +135,17 @@ func (s *Store) FrameCursor(ctx context.Context, a Attempt) (uint64, error) {
 		return 0, err
 	}
 	return uint64(cursor), nil
+}
+
+// Session setup is journaled before ACP has a prompt submission. Only these
+// control frames may use the attempt identity without a submission identity.
+func attemptSetupFrame(event streams.AgentEvent) bool {
+	if event.DeliverySubmissionID != "" || event.PromptGeneration != 0 {
+		return false
+	}
+	switch event.Type {
+	case streams.EventTypeMCPAttachment, streams.EventTypeSessionStatus, streams.EventTypeSessionMode, streams.EventTypeSessionModels, streams.EventTypeAgentCapabilities, streams.EventTypeAvailableCommands, streams.EventTypeContextWindow, streams.EventTypeSessionInfo:
+		return true
+	}
+	return false
 }

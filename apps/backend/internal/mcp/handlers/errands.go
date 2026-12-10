@@ -28,6 +28,18 @@ func (h *Handlers) parentErrand(ctx context.Context, msg *ws.Message) (*ws.Messa
 	if !ok || p.Surface != profile.SurfaceKanbanTask || p.WorkspaceID == "" || h.errands == nil {
 		return errandError(msg, errands.ErrUnavailable)
 	}
+	o := errands.Origin{WorkspaceID: p.WorkspaceID, TaskID: p.CallerTaskID, SessionID: p.CallerSessionID}
+	if msg.Action == ws.ActionMCPStartErrand {
+		var brief errands.Brief
+		if err := json.Unmarshal(msg.Payload, &brief); err != nil {
+			return ws.NewError(msg.ID, msg.Action, ws.ErrorCodeBadRequest, "Invalid errand brief", nil)
+		}
+		admission, err := h.errands.Admit(ctx, o, brief, h.errandQualifier)
+		if err != nil {
+			return errandError(msg, err)
+		}
+		return ws.NewResponse(msg.ID, msg.Action, admission)
+	}
 	var req struct {
 		ID    string `json:"errand_id"`
 		After int64  `json:"after"`
@@ -36,7 +48,6 @@ func (h *Handlers) parentErrand(ctx context.Context, msg *ws.Message) (*ws.Messa
 	if err := json.Unmarshal(msg.Payload, &req); err != nil || req.ID == "" {
 		return ws.NewError(msg.ID, msg.Action, ws.ErrorCodeBadRequest, "Invalid errand request", nil)
 	}
-	o := errands.Origin{WorkspaceID: p.WorkspaceID, TaskID: p.CallerTaskID, SessionID: p.CallerSessionID}
 	if msg.Action == ws.ActionMCPCancelErrand {
 		detail, err := h.errands.Cancel(ctx, o, req.ID)
 		if err != nil {
@@ -79,3 +90,5 @@ func (h *Handlers) completeErrand(ctx context.Context, msg *ws.Message) (*ws.Mes
 }
 
 func (h *Handlers) SetErrands(store *errands.Store) { h.errands = store }
+
+func (h *Handlers) SetErrandQualification(qualify errands.QualifyFunc) { h.errandQualifier = qualify }

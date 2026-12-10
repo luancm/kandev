@@ -313,6 +313,7 @@ type AgentProfileVerifier interface {
 
 // Handlers provides MCP WebSocket handlers.
 type Handlers struct {
+	errandQualifier        errands.QualifyFunc
 	errands                *errands.Store
 	automationCreator      AutomationCreator
 	automationPluginTools  AutomationPluginTools
@@ -615,6 +616,7 @@ func (h *Handlers) registerTaskReadHandlers(d *guardedMCPDispatcher) {
 	d.RegisterFunc(ws.ActionMCPGetTaskMRAutomation, h.handleGetTaskMRAutomation)
 	d.RegisterFunc(ws.ActionMCPUpdateTaskMRAutomation, h.handleUpdateTaskMRAutomation)
 	d.RegisterFunc(ws.ActionMCPGetTaskConversation, h.handleGetTaskConversation)
+	d.RegisterFunc(ws.ActionMCPStartErrand, h.parentErrand)
 	d.RegisterFunc(ws.ActionMCPGetErrand, h.parentErrand)
 	d.RegisterFunc(ws.ActionMCPCancelErrand, h.parentErrand)
 	d.RegisterFunc(ws.ActionMCPCompleteErrand, h.completeErrand)

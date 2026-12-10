@@ -10,6 +10,12 @@ import (
 )
 
 func (s *Server) registerErrandTools() {
+	const name = "start_errand_kandev"
+	s.mcpServer.AddTool(mcp.NewTool(name,
+		mcp.WithDescription("Start an errand in this session's existing Host Worktree. Repeat the same request ID and brief to retrieve its admission."),
+		mcp.WithString("request_id", mcp.Required()), mcp.WithString("name", mcp.Required()), mcp.WithString("prompt", mcp.Required()),
+		mcp.WithString("agent_profile"), mcp.WithArray("assigned_paths", mcp.Items(map[string]any{"type": "string"})),
+		mcp.WithIdempotentHintAnnotation(true)), s.wrapSensitiveHandler(name, s.startErrand))
 	for _, tool := range []struct{ name, action, description string }{
 		{"get_errand_kandev", ws.ActionMCPGetErrand, "Read this session's errand, terminal report and a bounded page of worker output."},
 		{"cancel_errand_kandev", ws.ActionMCPCancelErrand, "Request scoped cancellation of this session's errand. Partial edits may remain."},
@@ -39,4 +45,12 @@ func (s *Server) errandHandler(action string) server.ToolHandlerFunc {
 		}
 		return mcp.NewToolResultText(string(result)), nil
 	}
+}
+
+func (s *Server) startErrand(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	var result json.RawMessage
+	if err := s.backend.RequestPayload(ctx, ws.ActionMCPStartErrand, req.GetArguments(), &result); err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	return mcp.NewToolResultText(string(result)), nil
 }

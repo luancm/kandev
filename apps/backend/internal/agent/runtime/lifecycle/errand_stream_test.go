@@ -41,6 +41,18 @@ func TestErrandFrameCommitAndReplay(t *testing.T) {
 	m.SetErrandFrameStore(store)
 	e := &AgentExecution{ID: "worker", TaskEnvironmentID: "env", DeliveryMode: DurableDeliveryV1, DeliveryStreamID: "stream", DeliveryIncarnationID: "inc", DeliveryHarnessGeneration: 1, Owner: ExecutionOwner{Kind: ExecutionOwnerErrand, ErrandID: "errand", AttemptID: "attempt", AllocationToken: "token", CheckoutGeneration: 7}}
 	e.setDeliverySubmissionID("submit")
+	setup := agentctl.AgentEvent{Type: "mcp_attachment", DeliveryStreamID: "stream", DeliveryIncarnationID: "inc", DeliveryHarnessGeneration: 1, DeliverySequence: 1}
+	t.Run("setup before prompt admission", func(t *testing.T) {
+		_, err := conn.Exec("UPDATE errand_attempts SET phase='allocating' WHERE id='attempt'")
+		require.NoError(t, err)
+		tx, err := m.streamManager.prepareErrandFrame(ctx, e, setup, nil)
+		require.NoError(t, err)
+		require.True(t, tx.errandHandled)
+		_, err = conn.Exec("DELETE FROM errand_events WHERE attempt_id='attempt'")
+		require.NoError(t, err)
+		_, err = conn.Exec("UPDATE errand_attempts SET phase='starting',cursor_seq=0 WHERE id='attempt'")
+		require.NoError(t, err)
+	})
 	frame := agentctl.AgentEvent{Type: "message", DeliveryStreamID: "stream", DeliveryIncarnationID: "inc", DeliveryHarnessGeneration: 1, DeliverySequence: 1, DeliverySubmissionID: "submit"}
 	sm := m.streamManager
 	sm.callbacks.OnAgentEventWithGeneration = func(*AgentExecution, agentctl.AgentEvent, uint64) { t.Fatal("ordinary callback received worker frame") }
@@ -111,4 +123,13 @@ func TestErrandAcknowledgementRequiresAttemptJournal(t *testing.T) {
 	retained.SessionID = status.SessionID
 	require.False(t, deliveryAckDescriptorMatches(&status, e, "stream"))
 	require.Error(t, validateRecoveredReplayStream(retained, e, "stream", 2))
+}
+
+func TestErrandFreshStreamBeforeACPNegotiation(t *testing.T) {
+	e := &AgentExecution{Owner: ExecutionOwner{Kind: ExecutionOwnerErrand, ErrandID: "e", AttemptID: "a"}, DeliveryStreamID: "stream", DeliveryIncarnationID: "a", DeliveryHarnessGeneration: 1}
+	e.deliveryBootstrap.Store(true)
+	status := &agentctl.DeliveryStatus{StorageCapability: journal.StorageCapability{Durable: true, Version: journal.CurrentProtocolVersion}, SessionID: "errand:e:a", StreamID: "stream", IncarnationID: "a", HarnessGeneration: 1}
+	require.NoError(t, validateErrandReplayRange(e, status, 0))
+	status.Unresolved = true
+	require.Error(t, validateErrandReplayRange(e, status, 0))
 }

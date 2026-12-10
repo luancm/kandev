@@ -45,7 +45,7 @@ type attachment struct {
 	Selection   string
 }
 
-type checkoutRepo struct {
+type Checkout struct {
 	Repository string
 	Worktree   string
 	Path       string
@@ -63,7 +63,7 @@ func resolveAttachment(ctx context.Context, tx *sqlx.Tx, o Origin) (attachment, 
 	if err != nil {
 		return a, err
 	}
-	var repos []checkoutRepo
+	var repos []Checkout
 	err = tx.SelectContext(ctx, &repos, tx.Rebind(`SELECT repository_id AS repository,COALESCE(worktree_id,'') AS worktree,COALESCE(worktree_path,'') AS path,COALESCE(worktree_branch,'') AS branch
  FROM task_environment_repos WHERE task_environment_id=? AND status='active' AND deleted_at IS NULL ORDER BY position,id`), a.Environment)
 	if err != nil {
@@ -129,7 +129,7 @@ func (s *Store) Reserve(ctx context.Context, o Origin, b Brief, p Profile) (Atte
 		if err != nil {
 			return err
 		}
-		a = Attempt{ID: uuid.NewString(), ErrandID: uuid.NewString(), Token: uuid.NewString(), Phase: "reserved", EnvironmentID: snap.Environment, Generation: snap.Generation, ExecutionID: uuid.NewString(), SubmissionID: uuid.NewString(), StreamID: uuid.NewString()}
+		a = Attempt{ID: uuid.NewString(), ErrandID: uuid.NewString(), Token: uuid.NewString(), Phase: "reserved", EnvironmentID: snap.Environment, Generation: snap.Generation, ExecutionID: uuid.NewString(), SubmissionID: "prompt:" + uuid.NewString(), StreamID: uuid.NewString()}
 		_, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO errands(id,workspace_id,task_id,session_id,incarnation_id,origin_turn_id,request_id,fingerprint,brief,profile_id,model,state,created_at)
  VALUES(?,?,?,?,?,?,?,?,?,?,?,'starting',?)`), a.ErrandID, o.WorkspaceID, o.TaskID, o.SessionID, inc, turn, b.RequestID, digest(string(body)), string(body), p.ID, p.Model, time.Now().UTC())
 		if err != nil {

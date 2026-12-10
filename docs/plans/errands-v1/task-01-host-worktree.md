@@ -95,6 +95,22 @@ The task SQL projector's task-session join, shared-environment journal fallback,
 
 ## Results
 
+**Public Host Worktree proof, 2026-12-10.** Branch `feature/prove-errands-on-a-d-y9s` used the accepted single-user trust assumption. The shared runtime stop implementation is `a6068a97d0`. The real Linux x86-64 Codex ACP 2.12.1 profile used bundled Codex CLI 0.172.0 and `gpt-6.1-sol`. A disposable backend, ordinary authenticated parent and sibling sessions, a dirty shared checkout and real SQLite exercised public start, get, cancel and the restricted worker report tool. The test driver selected the provider profile and created fixture files. Product code performed allocation, admission, checkout attachment, tool execution, report delivery and verified stop.
+
+The assigned edit wrote the exact bytes `proof complete\n` to `assigned.txt`. Errand `b28b3647-02e2-410b-be76-c17c72f6eeef` delivered one canonical report `bcbd8a38-7d6a-458e-bbad-fa2be13f21ea` and one admission receipt `0f705ce6-2a1f-4875-9f37-2777393e942e` to parent session `c202ab37-691c-468d-b7cb-8cf09d82e189`, incarnation `df530dcb-c25e-4d5a-9f37-3abda901e93e`. SQL retained exactly two ordinary sessions, zero worker sessions or ordinary worker projections, and 45 private frames for the successful worker.
+
+In the separate cancellation, the worker, parent and sibling advanced from 570/116/708 to 576/122/714 bytes. Real parent cancellation of `c06b6026-891b-44a0-8a8f-a94d2497a979` closed admission and drained starts. The writer's open descriptor mapped to the retained slice (directory inode 704721). Its original events descriptor (inode 704727) reported an empty subtree. File sizes at verified stop were 660/208/800, then 660/224/816 two seconds later. The assigned worker stopped and both controls continued. Tracked and untracked dirty bytes retained their digests. A preliminary detached parent control produced no bytes and was discarded before measuring this arm.
+
+A fresh backend process reopened the same database. Both stop receipts, canonical message IDs and exact-origin admission IDs matched their pre-restart values. The resumed original parent retrieved both terminal states. Queue admission is the delivery observation here. The sanitized snapshots and writer observations remain in the task workspace at `../evidence/wo01-single-user-20261210/{before-restart.json,after-restart.json,cancel-proof.json}`. The command below builds the two disposable binaries and exercises the public workflow again using the real logged-in provider.
+
+```sh
+cd apps/backend
+systemd-run --user --scope --quiet -p MemoryHigh=3G -p MemoryMax=4G -p MemorySwapMax=256M -p CPUQuota=150% \
+  env GOMAXPROCS=2 GOMEMLIMIT=1GiB GOFLAGS=-p=1 KANDEV_ERRAND_LIVE_AGENT=codex-acp \
+  KANDEV_TEST_PINNED_CODEX_ACP=/tmp/wo01-close-48qEIT1R/bridge/node_modules/.bin/codex-acp \
+  go test -trimpath -race -count=1 -timeout=15m -v ./internal/backendapp -run '^TestErrandHostWorktreeProvider$'
+```
+
 **Blocked on Linux writer containment, 2026-12-03.** Keep orders 02–04 on hold and the ownership ADR proposed. The standalone stop call succeeded in the provider probe. Its durable process identity covered the bridge's group, while the tool writer ran in a separate OS session and group. The approved stop contract requires an out-of-group writer to leave cancellation unconfirmed.
 
 The clean dedicated branch `feature/prove-errands-on-a-d-y9s` matched the parent at `77f572ab9f307c3b28bca46af67d8d7bb902c045`. `git merge-base --is-ancestor 68573ca360 HEAD` passed. `git fetch --no-tags upstream main` and `git merge-base HEAD upstream/main` confirmed canonical base `b581c31ac5704552f80f7d189e5fff72d3b32e9b`. Order 01 has no preceding implementation order.

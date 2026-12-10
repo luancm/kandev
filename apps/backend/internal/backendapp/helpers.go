@@ -2638,6 +2638,9 @@ func registerMCPAndDebugRoutes(
 		clarificationStore, clarificationCanceller, p.msgCreator, p.taskRepo, p.taskRepo, p.eventBus, planService, walkthroughService, p.orchestratorSvc, p.orchestratorSvc.GetMessageQueue(), p.log,
 	)
 	mcpHandlers.SetErrands(p.services.Errands)
+	if p.lifecycleMgr != nil && p.services.Errands != nil {
+		mcpHandlers.SetErrandQualification(p.lifecycleMgr.QualifyErrand)
+	}
 	mcpHandlers.SetPluginService(p.services.Plugins)
 	mcpHandlers.SetPluginToolAuthEnabled(func() bool { return p.authSvc != nil && p.authSvc.Mode() != auth.ModeDisabled })
 	if p.features.Canvases && p.services != nil && p.services.Canvas != nil && p.services.Plugins != nil {

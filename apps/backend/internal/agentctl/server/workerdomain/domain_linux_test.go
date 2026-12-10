@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -44,4 +45,14 @@ func TestProtectedWorkerStop(t *testing.T) {
 	require.False(t, after)
 	require.Equal(t, before, d.identity)
 	require.NoError(t, d.stop(ctx, before))
+}
+
+func TestProtectedCheckoutKeepsSystemMountsReadOnly(t *testing.T) {
+	credentials := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(credentials, "auth.json"), []byte("{}"), 0600))
+	p := CodexProfile{CredentialHome: credentials}
+	for _, checkout := range []string{"/usr/share/project", "/etc", "/opt/bridge", "/home/worker", "/run/user"} {
+		_, err := p.sandbox(t.TempDir(), t.TempDir(), checkout, "/usr/bin/node")
+		require.ErrorIs(t, err, ErrProfile, checkout)
+	}
 }

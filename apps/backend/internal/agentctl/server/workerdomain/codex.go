@@ -102,11 +102,8 @@ func (p CodexProfile) sandbox(private, bundle, checkout, node string) ([]string,
 	if err != nil {
 		return nil, fmt.Errorf("%w: provider login unavailable", ErrProfile)
 	}
-	// Keep the policy, executable bundle and provider login outside writable project data.
-	for _, path := range []string{auth, node, private, bundle} {
-		if path == checkout || strings.HasPrefix(path, checkout+"/") {
-			return nil, ErrProfile
-		}
+	if !safeCheckoutMount(checkout, auth, node, private, bundle) {
+		return nil, ErrProfile
 	}
 	home, policy := filepath.Join(private, "home"), filepath.Join(private, "policy")
 	for _, dir := range []string{home, policy} {
@@ -149,4 +146,48 @@ func InstalledCommand() (string, error) {
 		return "", err
 	}
 	return p, nil
+}
+
+// QualifyHost checks the installed profile and asks the user manager to
+// apply the protected service settings before any provider is allocated.
+func QualifyHost(ctx context.Context) (string, error) {
+	cmd, err := InstalledCommand()
+	if err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp("", "kandev-writer-preflight-")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	credentials := os.Getenv("CODEX_HOME")
+	if credentials == "" {
+		credentials = filepath.Join(home, ".codex")
+	}
+	p := CodexProfile{Command: []string{cmd}, Checkout: dir, CredentialHome: credentials}
+	l, err := PrepareCodex(ctx, p)
+	if err != nil {
+		return "", err
+	}
+	// The check reserves a real retained cgroup object and builds the exact
+	// sandbox. Only the eventual allocation can attest live service placement.
+	if err = l.Release(ctx); err != nil {
+		return "", err
+	}
+	return cmd, nil
+}
+
+// The checkout stays separate from host-side inputs and fixed sandbox mounts.
+func safeCheckoutMount(checkout string, inputs ...string) bool {
+	protected := []string{"/usr", "/bin", "/lib", "/lib64", "/etc", "/proc", "/dev", "/sys", "/run", "/opt/bridge", "/opt/node", "/home/worker"}
+	for _, path := range append(protected, inputs...) {
+		if checkout == path || strings.HasPrefix(path, checkout+"/") || strings.HasPrefix(checkout, path+"/") {
+			return false
+		}
+	}
+	return checkout != "/tmp"
 }

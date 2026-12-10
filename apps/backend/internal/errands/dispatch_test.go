@@ -33,6 +33,12 @@ func TestErrandAuthenticatedDispatch(t *testing.T) {
 		require.NoError(t, err)
 		principal := scope.Principal{WorkspaceID: f.origin.WorkspaceID, CallerTaskID: f.origin.TaskID, CallerSessionID: f.origin.SessionID, Surface: profile.SurfaceKanbanTask}
 		pctx := scope.WithPrincipal(ctx, principal)
+		start := ws.ActionMCPStartErrand
+		require.Contains(t, string(call(ctx, start, f.brief).Payload), ws.ErrorCodeForbidden)
+		retry := call(pctx, start, f.brief)
+		require.Contains(t, string(retry.Payload), a.ErrandID)
+		require.Contains(t, string(retry.Payload), `"replayed":true`)
+		require.NotContains(t, string(retry.Payload), a.Token)
 		sibling := principal
 		sibling.CallerSessionID = "sibling"
 		req := map[string]any{"errand_id": a.ErrandID}

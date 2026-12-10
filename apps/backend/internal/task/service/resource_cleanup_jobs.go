@@ -1277,6 +1277,9 @@ func (s *Service) executeTaskResourceCleanupJob(
 	if snapshot == nil {
 		return errors.New("resource cleanup snapshot is nil")
 	}
+	if err := s.fenceErrandWriters(ctx, job.TaskID); err != nil {
+		return err
+	}
 	if snapshot.WorkspaceCleanup == models.WorkspaceCleanupRetain {
 		return s.executeRetainedTaskShutdown(ctx, job, snapshot)
 	}
@@ -1804,6 +1807,9 @@ func (s *Service) PrepareTaskResourceCleanupWithDeleteOptions(ctx context.Contex
 	}
 	if job.State != models.TaskResourceCleanupStatePrepared {
 		return nil
+	}
+	if err := s.fenceErrandWriters(ctx, taskID); err != nil {
+		return cancelPrepared(err)
 	}
 	if err := s.capturePreparedTaskCleanup(ctx, job, deleteEnvironmentRow, options); err != nil {
 		return cancelPrepared(err)

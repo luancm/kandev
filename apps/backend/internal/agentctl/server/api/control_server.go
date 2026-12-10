@@ -140,6 +140,7 @@ func (m *ControlServer) setupRoutes() {
 
 	// Instance management API - same endpoints regardless of mode
 	api := m.router.Group("/api/v1")
+	api.POST("/writers/qualify", m.qualifyWriter)
 	api.POST("/instances", m.handleCreateInstance)
 	api.GET("/instances", m.handleListInstances)
 	api.POST("/delivery/retained", m.handleRetainedDelivery)

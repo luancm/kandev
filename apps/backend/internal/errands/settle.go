@@ -32,12 +32,12 @@ func cancelAttempt(ctx context.Context, tx *sqlx.Tx, r *record) error {
 	if r.Intent != "" {
 		return nil
 	}
-	report := types.ErrandReport{Outcome: "cancelled", Summary: "Cancelled. Partial edits may remain in the checkout."}
+	report := types.ErrandReport{Outcome: outcomeCancelled, Summary: "Cancelled. Partial edits may remain in the checkout."}
 	body, err := json.Marshal(report)
 	if err != nil {
 		return err
 	}
-	r.Intent, r.Report, r.State = "cancelled", string(body), "stopping"
+	r.Intent, r.Report, r.State = outcomeCancelled, string(body), "stopping"
 	_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state=?,intent=?,report=? WHERE id=?"), r.State, r.Intent, r.Report, r.ErrandID)
 	if err != nil || r.Phase != "reserved" {
 		return err
@@ -92,7 +92,7 @@ func (s *Store) ConfirmStop(ctx context.Context, p StopReceipt) error {
 			return err
 		}
 		reason := "report"
-		if r.Intent == "cancelled" {
+		if r.Intent == outcomeCancelled {
 			reason = "cancel"
 		}
 		if !p.confirmedEmpty() || p.Reason != reason || r.Boundary != string(boundary) {

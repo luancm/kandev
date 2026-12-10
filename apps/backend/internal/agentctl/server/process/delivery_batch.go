@@ -52,7 +52,9 @@ type deliveryEventWriter struct {
 
 func newDeliveryEventWriter(manager *Manager) *deliveryEventWriter {
 	parent := manager.lifetimeCtx
-	if parent == nil {
+	// A qualified worker can still produce its final accepted events after
+	// process admission closes. Explicit journal teardown owns its deadline.
+	if parent == nil || (manager.cfg != nil && manager.cfg.WriterAllocationToken != "") {
 		parent = context.Background()
 	}
 	ctx, cancel := context.WithCancel(parent)

@@ -68,3 +68,25 @@ func validateWriterStatus(s types.WriterStatus, id, token, op string) error {
 	}
 	return nil
 }
+
+// QualifyWriter requires this authenticated peer to recognize the protected
+// launch contract before creating any instance on it.
+func (c *ControlClient) QualifyWriter(ctx context.Context, command string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/v1/writers/qualify", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var profile struct {
+		Command   string
+		Qualified bool
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&profile) != nil || profile.Command != command || command == "" || !profile.Qualified {
+		return errors.New("standalone peer could not qualify the protected writer")
+	}
+	return nil
+}

@@ -246,3 +246,13 @@ func TestOversizedOutputFailsWithoutPoisoningJournal(t *testing.T) {
 		t.Fatal("oversized output reported process death")
 	}
 }
+
+func TestProtectedWriterDrainsAfterAdmissionCloses(t *testing.T) {
+	m, _ := pressureTestManager(t)
+	m.cfg.WriterAllocationToken = "owned"
+	m.CloseAdmission()
+	_, err := m.persistDeliveryEvent(adapter.AgentEvent{Type: adapter.EventTypeMessageChunk, Text: "accepted before provider exit"})
+	if err != nil {
+		t.Fatalf("protected journal drain: %v", err)
+	}
+}

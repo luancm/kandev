@@ -29,13 +29,13 @@ func (sm *StreamManager) prepareErrandFrame(ctx context.Context, e *AgentExecuti
 	if err := startup.awaitNegotiation(ctx); err != nil {
 		return preparedAgentEvent{}, err
 	}
-	if !durableAgentEventIdentityMatches(e, event) || event.DeliverySequence == 0 || event.DeliverySequence > math.MaxInt64 || event.DeliverySubmissionID == "" || event.DeliverySubmissionID != e.deliverySubmissionIDSnapshot() {
+	if !durableAgentEventIdentityMatches(e, event) || event.DeliverySequence == 0 || event.DeliverySequence > math.MaxInt64 || (event.DeliverySubmissionID != "" && event.DeliverySubmissionID != e.deliverySubmissionIDSnapshot()) {
 		return preparedAgentEvent{}, ErrDurableAdoptionIdentityMismatch
 	}
 	if sm.errandFrames == nil {
 		return preparedAgentEvent{}, ErrDeliveryRecoveryBlocked
 	}
-	if err := sm.errandFrames.RecordFrame(ctx, e.errandAttempt(event.DeliverySubmissionID), event); err != nil {
+	if err := sm.errandFrames.RecordFrame(ctx, e.errandAttempt(e.deliverySubmissionIDSnapshot()), event); err != nil {
 		return preparedAgentEvent{}, err
 	}
 	return handled, nil
@@ -71,7 +71,8 @@ func validateErrandReplayRange(e *AgentExecution, status *agentctl.DeliveryStatu
 	if err := validateAuthenticatedDeliveryDescriptor(e, status); err != nil {
 		return err
 	}
-	if e.DeliveryMode != DurableDeliveryV1 || e.DeliveryIncarnationID == "" || e.DeliveryHarnessGeneration == 0 || status.Unresolved {
+	// The authenticated descriptor is available before ACP initialize negotiates delivery.
+	if !errandDescriptorReady(e, status, cursor) {
 		return ErrDurableAdoptionIdentityMismatch
 	}
 	if err := validateRecoveredStream(status); err != nil {
@@ -87,4 +88,9 @@ func validateErrandReplayRange(e *AgentExecution, status *agentctl.DeliveryStatu
 		return ErrDeliveryRecoveryBlocked
 	}
 	return validateRecoveredCursor(cursor, status.Stream)
+}
+
+func errandDescriptorReady(e *AgentExecution, status *agentctl.DeliveryStatus, cursor uint64) bool {
+	fresh := e.DeliveryMode == "" && e.deliveryBootstrap.Load() && cursor == 0 && status.SubmissionCount == 0 && status.Stream == nil
+	return (fresh || e.DeliveryMode == DurableDeliveryV1) && e.DeliveryIncarnationID != "" && e.DeliveryHarnessGeneration != 0 && !status.Unresolved
 }
