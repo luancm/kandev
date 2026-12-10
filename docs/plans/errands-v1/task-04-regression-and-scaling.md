@@ -1,7 +1,7 @@
 ---
 id: "04-regression-and-scaling"
 title: "Verify upgrades, ordinary paths and bounded history"
-status: blocked
+status: implemented
 wave: 5
 depends_on:
   - "02-recovery-and-return"
@@ -117,7 +117,7 @@ The original host build and its isolated retry both terminated with exit 143 in 
 
 The live Codex ACP 2.12.1 qualification used bundled Codex CLI 0.172.0 with `gpt-6.1-sol` over ACP stdio on Linux 7.0.12-1-pve x86_64 with cgroup v2. It passed in 273.75 seconds. Worker/parent/sibling files measured 152/120/332 bytes at confirmed stop and 152/136/348 two seconds later. The assigned edit, unrelated dirty bytes, and exact-origin report and admission IDs survived the backend restart. The independent fixture for unavailable placement refused the errand with zero instance starts and still admitted an ordinary task session. See `../evidence/wo04/provider-final.log`.
 
-The full two-store Errand suite passed in 94.243 seconds and store conformance passed in 212.232 seconds, including the previous-stable fixture and required store catalog. Shared delivery retention sources are outside this diff. See `../evidence/wo04/conformance-dual.log`.
+The full two-store Errand suite passed in 94.243 seconds and store conformance passed in 212.232 seconds, including the previous-stable fixture and required store catalog. The shared delivery descriptor validates the journal owner for an errand attempt. Ordinary delivery-prefix retention rules are unchanged. See `../evidence/wo04/conformance-dual.log`.
 
 ### Final integrated rerun
 
@@ -136,12 +136,22 @@ The table uses SQLite 3.51.1, PostgreSQL 16.16, and local Chromium. The SQL key 
 | 10,000 | 50 | 51 / 50 | 1,050 | 4,145 | 4,045 | 50 / 1,050 | 1.28 ms / 3.40 ms | 1.8 ms |
 | 10,000 | 200 | 201 / 200 | 4,200 | 16,398 | 15,998 | 200 / 4,200 | 3.35 ms / 8.41 ms | 2.6 ms |
 
-### Review disposition
+### Review findings at `15438ab6f8`
 
 The fresh review used `15438ab6f86d7f6972f2e3c1c3247e50198855c3` and the same pinned upstream comparison. The mixed two-record page fixture interleaves visible escaped text and oversized control frames. Both stores returned 3, 3, and 2 sequence keys including lookahead, and each page displayed one item. The cursors advanced to the next visible item and exhausted the stream. Serialized pages used 182, 182, and 90 bytes in each store.
 
-The database-source and deletion gates remain open. SQLite 3.51.1 returned an 8,193-byte slice but allocated 40,012 bytes for a 40,000-byte source and 1,000,012 bytes for a 1,000,000-byte source. The earlier SQL measurements establish the bytes transferred to Go. The review probe measures the additional engine-side materialization.
+This review identified open database-source and deletion gates. SQLite 3.51.1 returned an 8,193-byte slice but allocated 40,012 bytes for a 40,000-byte source and 1,000,012 bytes for a 1,000,000-byte source. The earlier SQL measurements establish the bytes transferred to Go. The review probe measures the additional engine-side materialization.
 
 The two-store deletion probe admitted an Errand report and deleted the task before dispatch. The FIFO row disappeared, the managed receipt stayed accepted, and one Errand remained after restart and the cleanup fence. The cleanup predicate also omits exact terminal delivery evidence already recognized by wake reconciliation. Separately, an indexed active-attempt query is still needed for the once-per-second worker poll. The current query scanned retained attempts and took 16, 10,017, and 100,017 SQLite VM steps at 0, 1,000, and 10,000 completed Errands with no pending work.
 
 The accepted Linux ADR's current eligibility wording matches the final single-profile admission and placement-refusal results. Reproduction commands and logs for the three findings are in `../evidence/wo04/handoff.md`. The parent owns routing and integration.
+
+### Integrated verification
+
+Commit `e24c68efc2e7d19ce4d41496f6efd5f5f2d83f39` resolved the three findings above. SQLite's largest measured display-read allocation was 8,204 bytes for both 40 KB and 1 MB inputs. The task display projection stores 8 KiB chunks. PostgreSQL fetched 51 or 201 covering keys for 50- or 200-row pages, with zero heap fetches during lookahead. SQLite idle polling took 39, 43 and 43 VM steps at 0, 1,000 and 10,000 retained attempts. All four active launch and stop operations were discovered in order at each size.
+
+Actual archive, task deletion and session deletion on both stores distinguished an unattempted queue entry, exact terminal acceptance and an uncertain dispatch. A historical receipt whose FIFO row and final disposition are both missing keeps its history. SQLite and native PostgreSQL 16 passed populated migration, rollback, replay, race and store conformance. The production backend started and restarted on both databases. The separate frozen-binary PostgreSQL dump/restore harness requires Docker, which was unavailable.
+
+Strict Chromium passed 23/23 and mobile Chrome passed 9/9, including ordinary Send Now, transient retry and durable delivery. Across six history cases, 50 and 200 rows used 4,045 and 15,998 HTTP response bytes respectively. The equivalent zero-errand SQLite boot used 73 statements and serialized 7,145 bytes on each compared revision.
+
+On the integrated binary, Codex ACP 2.12.1 with CLI 0.172.0 and `gpt-6.1-sol` passed the real dirty-worktree test. Two seconds after cancellation the worker still had 154 bytes, while the parent advanced from 128 to 144 and the sibling from 314 to 330. Both original canonical report and admission identities survived restart. The placement control rejected the unsupported worker before allocation and admitted an ordinary session.

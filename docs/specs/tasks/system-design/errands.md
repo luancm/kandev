@@ -1,5 +1,5 @@
 ---
-status: draft
+status: current
 system: tasks
 created: 2026-11-26
 requirements:
@@ -18,9 +18,9 @@ owners:
 
 ## Purpose and review boundary
 
-The task system owns errand identity, shared-checkout participation, and the return to the originating conversation. Runtime owns process execution; workspaces own repository identity; Office supplies a launch precedent. The [proposed ADR](../../../decisions/2026-11-26-independent-errand-runtime-owner.md) compares independent ownership with ordinary and typed task sessions.
+The task system owns errand identity, shared-checkout participation, and the return to the originating conversation. Runtime owns execution. Workspaces own repository identity. The [ownership ADR](../../../decisions/2026-11-26-independent-errand-runtime-owner.md) compares independent ownership with ordinary and typed task sessions.
 
-The source trace below uses canonical `kdlbs/kandev` main at `da5492db9ae2e24188a3cc4583cb721c5ce322b8`. The December 3 feasibility probe at `41947b8ec3` demonstrated separate journal keys and found a gap in Linux writer-stop evidence. The public Host Worktree path still requires [Task 01 qualification](../../../plans/errands-v1/task-01-host-worktree.md#linux-qualification).
+The source trace uses upstream main at `da5492db9a`. [Task 01](../../../plans/errands-v1/task-01-host-worktree.md#results) and the [integrated provider test](../../../plans/errands-v1/task-04-regression-and-scaling.md#integrated-verification) qualified protected per-attempt stop on single-user Linux Host Worktree.
 
 ## Requirement mapping
 
@@ -150,13 +150,14 @@ Terminal task state, archive, deletion, parking, pending workflow moves, manual 
 
 ## Persistence and recovery
 
-Use additive errand-owned tables in the shared database, registered as a required schema owner and store-conformance adapter. Proposed records:
+Use additive errand-owned tables in the shared database, registered as a required schema owner and store-conformance adapter.
 
 | Record | Identity and durable contents |
 | --- | --- |
 | `errands` | UUID, parent task/session/incarnation, request ID/fingerprint, brief, assigned paths, requested/logical/concrete profile, state/version, terminal intent/report/digest and timestamps. Unique origin retry key. |
 | `errand_attempts` | UUID, errand ID, attempt number, allocation token/phase, exact execution and runtime proof, environment owner/generation and inventory selection, submission/stream/runtime generation, replay/projected/ack cursors, cancellation and stop evidence. One active attempt per errand. |
-| `errand_events` | Attempt/stream/sequence key, canonical frame, and display kind and UTF-8 bytes committed and retained together. |
+| `errand_events` | Attempt/stream/sequence key and canonical frame. |
+| `errand_display_chunks` | Display kind and up to 8 KiB of rendered bytes per chunk, keyed by event and byte offset. The event and chunks commit together. Deleting the event cascades to its chunks. |
 | `errand_returns` | Unique errand/result version, host input and parent message IDs, immutable target/payload/digest, receipt, state, retry time and fenced delivery claim. |
 
 V1 does not retry an edit in a new attempt automatically. On restart, enumerate indexed active attempts and due returns only. Reattach authenticated retained execution if exact owner, process, submission and generation match; replay contiguously before processing terminal evidence. If continuation cannot be proved, stop/reconcile the predecessor and report interrupted failure after confirmation. Unknown runtime state remains stop unconfirmed; a missing row is not absence proof. Reconcile pending report candidates before constructing failure output.
@@ -173,7 +174,7 @@ Worker MCP authentication carries the typed owner and permitted tool profile. It
 
 ## Bounded reads
 
-Lists use `(parent_session_id, incarnation, created_at, id)` and output uses `(attempt_id, stream_id, sequence)`. Active attempts and due returns use state/due-time indexes. Pages default to 50 records and cap at 200 records or 64 KiB. Output reads sequence keys with one lookahead, then bounded UTF-8 slices from the task display projection or canonical agent frame. A transactional schema migration backfills display bytes in key order in bounded batches. Cursors bind scope and attempt.
+Lists use `(parent_session_id, incarnation, created_at, id)` and output uses `(attempt_id, stream_id, sequence)`. Active attempts and due returns use state/due-time indexes. Pages default to 50 records and cap at 200 records or 64 KiB. Output reads sequence keys with one lookahead, then bounded UTF-8 slices from the task display projection or canonical agent frame. Migration backfills display chunks transactionally in event order. Cursors bind scope and attempt.
 
 Parent hydration resolves only visible `errand_ref` IDs in a bounded batch; it never joins full transcripts or all finished errands. Do not make task status, tabs, boot payload, or summary rebuilds call errand history. Keep a fixed-size page cache, evict on parent change/access loss, and reconcile owner revision on reconnect. Completed history is loaded explicitly. The performance gate records browser bytes/hydration and server rows materialized separately at 0, 1,000, and 10,000 completed errands.
 
