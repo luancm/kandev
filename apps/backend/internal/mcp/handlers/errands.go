@@ -30,15 +30,7 @@ func (h *Handlers) parentErrand(ctx context.Context, msg *ws.Message) (*ws.Messa
 	}
 	o := errands.Origin{WorkspaceID: p.WorkspaceID, TaskID: p.CallerTaskID, SessionID: p.CallerSessionID}
 	if msg.Action == ws.ActionMCPStartErrand {
-		var brief errands.Brief
-		if err := json.Unmarshal(msg.Payload, &brief); err != nil {
-			return ws.NewError(msg.ID, msg.Action, ws.ErrorCodeBadRequest, "Invalid errand brief", nil)
-		}
-		admission, err := h.errands.Admit(ctx, o, brief, h.errandQualifier)
-		if err != nil {
-			return errandError(msg, err)
-		}
-		return ws.NewResponse(msg.ID, msg.Action, admission)
+		return h.admitErrand(ctx, msg, o)
 	}
 	var req struct {
 		ID     string `json:"errand_id"`
@@ -46,8 +38,15 @@ func (h *Handlers) parentErrand(ctx context.Context, msg *ws.Message) (*ws.Messa
 		Cursor string `json:"cursor"`
 		Limit  int    `json:"limit"`
 	}
-	if err := json.Unmarshal(msg.Payload, &req); err != nil || req.ID == "" {
+	if err := json.Unmarshal(msg.Payload, &req); err != nil || (req.ID == "" && msg.Action != ws.ActionMCPListErrands) {
 		return ws.NewError(msg.ID, msg.Action, ws.ErrorCodeBadRequest, "Invalid errand request", nil)
+	}
+	if msg.Action == ws.ActionMCPListErrands {
+		page, err := h.errands.List(ctx, o, req.Cursor, req.Limit)
+		if err != nil {
+			return errandError(msg, err)
+		}
+		return ws.NewResponse(msg.ID, msg.Action, page)
 	}
 	if msg.Action == ws.ActionMCPCancelErrand {
 		detail, err := h.errands.Cancel(ctx, o, req.ID)
@@ -61,6 +60,18 @@ func (h *Handlers) parentErrand(ctx context.Context, msg *ws.Message) (*ws.Messa
 		return errandError(msg, err)
 	}
 	return ws.NewResponse(msg.ID, msg.Action, page)
+}
+
+func (h *Handlers) admitErrand(ctx context.Context, msg *ws.Message, o errands.Origin) (*ws.Message, error) {
+	var brief errands.Brief
+	if err := json.Unmarshal(msg.Payload, &brief); err != nil {
+		return ws.NewError(msg.ID, msg.Action, ws.ErrorCodeBadRequest, "Invalid errand brief", nil)
+	}
+	admission, err := h.errands.Admit(ctx, o, brief, h.errandQualifier)
+	if err != nil {
+		return errandError(msg, err)
+	}
+	return ws.NewResponse(msg.ID, msg.Action, admission)
 }
 
 func (h *Handlers) completeErrand(ctx context.Context, msg *ws.Message) (*ws.Message, error) {

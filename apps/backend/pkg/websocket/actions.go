@@ -592,6 +592,7 @@ const (
 	ActionMCPSpawnSession                = "mcp.spawn_session"
 	ActionMCPGetTaskConversation         = "mcp.get_task_conversation"
 	ActionMCPStartErrand                 = "mcp.start_errand"
+	ActionMCPListErrands                 = "mcp.list_errands"
 	ActionMCPGetErrand                   = "mcp.get_errand"
 	ActionMCPCancelErrand                = "mcp.cancel_errand"
 	ActionMCPCompleteErrand              = "mcp.complete_errand"

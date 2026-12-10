@@ -41,6 +41,7 @@ func TestErrandAuthenticatedDispatch(t *testing.T) {
 		require.NotContains(t, string(retry.Payload), a.Token)
 		sibling := principal
 		sibling.CallerSessionID = "sibling"
+		verifyListDispatch(t, f, principal, sibling, a.ErrandID, call)
 		req := map[string]any{"errand_id": a.ErrandID}
 		for _, action := range []string{ws.ActionMCPGetErrand, ws.ActionMCPCancelErrand} {
 			require.Contains(t, string(call(ctx, action, req).Payload), ws.ErrorCodeForbidden)
@@ -65,4 +66,35 @@ func TestErrandAuthenticatedDispatch(t *testing.T) {
 		require.Contains(t, string(got.Payload), "stopping")
 		require.NotContains(t, string(got.Payload), a.Token)
 	})
+}
+
+func verifyListDispatch(t *testing.T, f *fixture, principal, sibling scope.Principal, firstID string, call func(context.Context, string, any) *ws.Message) {
+	t.Helper()
+	ctx := t.Context()
+	pctx := scope.WithPrincipal(ctx, principal)
+	brief := f.brief
+	brief.RequestID = "second"
+	second, _, err := f.store.Reserve(ctx, f.origin, brief, f.profile)
+	require.NoError(t, err)
+	var first errands.ListPage
+	require.NoError(t, json.Unmarshal(call(pctx, ws.ActionMCPListErrands, map[string]int{"limit": 1}).Payload, &first))
+	require.Len(t, first.Errands, 1)
+	require.Equal(t, firstID, first.Next)
+	resume := map[string]string{"cursor": first.Next}
+	for range 2 {
+		next := call(pctx, ws.ActionMCPListErrands, resume)
+		require.Contains(t, string(next.Payload), second.ErrandID)
+		require.NotContains(t, string(next.Payload), firstID)
+	}
+	foreign := principal
+	foreign.WorkspaceID = "foreign"
+	for _, denied := range []scope.Principal{sibling, foreign} {
+		response := call(scope.WithPrincipal(ctx, denied), ws.ActionMCPListErrands, resume)
+		require.Contains(t, string(response.Payload), ws.ErrorCodeForbidden)
+		require.NotContains(t, string(response.Payload), firstID)
+	}
+
+	empty := call(scope.WithPrincipal(ctx, sibling), ws.ActionMCPListErrands, map[string]any{})
+	require.JSONEq(t, `{"errands":[]}`, string(empty.Payload))
+	require.Contains(t, string(call(ctx, ws.ActionMCPListErrands, nil).Payload), ws.ErrorCodeForbidden)
 }
