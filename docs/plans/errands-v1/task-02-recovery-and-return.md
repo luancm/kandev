@@ -144,3 +144,18 @@ flock /tmp/kandev-errands-mvp-verify.lock systemd-run --user --scope --quiet -p 
 The live idle and busy scenarios passed twice. On the final implementation they passed in 104.75 s and 101.25 s respectively. The final live run is in `../evidence/wo02/provider-confirm.log` and includes the attempt, execution, stream and submission IDs for each receipt. The protected Linux writer test passed in 6.80 s. Store conformance passed in 210.599 s and required stores in 19.960 s. SQL guard exited 0. All six packages in the first race gate passed. The unavailable-origin race passed in 5.507 s. The orchestrator, queue and MCP race cases passed in 1.854 s, 1.730 s and 17.033 s respectively. The initially optimized full orchestrator test compiler exceeded its bounded memory scope. The successful compiler scope started at 9/10 GiB high/max and finished at 10500/11500 MiB. The targeted compiler flags above apply only to that package and retain race instrumentation.
 
 The four packages in the post-refactor race check passed. Changed-package lint reported zero issues. From repository root, `python3 scripts/list-docs.py validate` validated 494 decisions and 2,258 specifications, and `git diff --check` and `git diff --cached --check` passed.
+
+### Review verdict
+
+Hold integration. The independent reviews of `40fb65455e...f80c28f388` found two blockers. Restart can settle a saved candidate before projecting the retained journal tail. A queued but unreserved report from a replaced incarnation can block subsequent ordinary input. The Kandev review also records retries for transient store failures and temporarily unavailable unbound writers, legacy parent protocol negotiation, stale queue cleanup and missing pre-admission unavailability reasons.
+
+The bounded review fix rejects a predecessor's replay before consulting receipts for a replacement incarnation. The SQLite regression initially failed with a successful admission. The corrected profile and unavailable-origin cases passed under the race detector on SQLite and PostgreSQL in 10.612 s. Changed-package lint reported zero issues. The qualified provider/browser results above are from the implementation gate.
+
+```sh
+# From apps/backend, with the work order's isolated PostgreSQL fixture running
+pgroot=$(cat ../../../evidence/wo02/pgroot)
+flock /tmp/kandev-errands-mvp-verify.lock env GOMAXPROCS=2 GOMEMLIMIT=2GiB GOFLAGS=-p=1 go test -trimpath ./internal/errands -run '^TestErrandProfileRejectsReplayAcrossQualificationIncarnations$/SQLite' -count=1
+flock /tmp/kandev-errands-mvp-verify.lock env GOMAXPROCS=2 GOMEMLIMIT=2GiB GOFLAGS=-p=1 KANDEV_TEST_POSTGRES_DSN="postgresql:///postgres?host=$pgroot/socket&port=55439" go test -trimpath -race ./internal/errands -run 'TestErrand(Profile|StartReturnsOriginalAdmission|ReturnRetiresUnavailableOrigin)' -count=1
+# From the repository root
+flock /tmp/kandev-errands-mvp-verify.lock env GOMAXPROCS=2 GOMEMLIMIT=2GiB GOFLAGS='-trimpath -p=1' bash scripts/lint-go-changed apps/backend/internal/errands/reserve.go apps/backend/internal/errands/profile_binding_test.go
+```
