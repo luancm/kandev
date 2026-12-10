@@ -79,13 +79,13 @@ func (s *Store) returnBatch(ctx context.Context, q *messagequeue.Service, notify
 			return "", err
 		}
 		identity := messagequeue.QueueSessionIdentity{TaskID: r.Task, SessionID: r.Session, SessionIncarnationID: r.Incarnation}
-		_, err := q.AdmitErrandReturn(ctx, identity, r.ID)
+		admitted, err := q.AdmitErrandReturn(ctx, identity, r.ID)
 		if err == nil {
 			err = s.barrier.Await(ctx)
 		}
 		if err == nil {
-			if s.publish != nil {
-				s.publish(ctx, r.MessageID)
+			if s.publish != nil && admitted.Conversation != nil {
+				s.publish(ctx, admitted.Conversation)
 			}
 			notify(ctx, identity)
 			continue

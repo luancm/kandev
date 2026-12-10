@@ -741,6 +741,7 @@ func startAgentInfrastructure(
 	lifecycleMgr.SetExecutionPolicy(services.ExecutionPolicy)
 	lifecycleMgr.SetAgentDeliveryRepository(repos.Task)
 	if services.Errands != nil {
+		wireErrandMessagePublisher(services.Errands, services.Task, log)
 		lifecycleMgr.SetErrandFrameStore(services.Errands)
 		services.Task.SetErrandCleanupFence(services.Errands.FenceTaskCleanup)
 	}

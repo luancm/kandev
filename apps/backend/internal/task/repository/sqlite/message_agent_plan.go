@@ -11,6 +11,7 @@ import (
 
 	"github.com/kandev/kandev/internal/db/dialect"
 	"github.com/kandev/kandev/internal/task/models"
+	"github.com/kandev/kandev/internal/task/repository/conversationtx"
 	"github.com/kandev/kandev/internal/task/repository/repoerrors"
 )
 
@@ -42,7 +43,7 @@ func (r *Repository) UpsertAgentPlanMessageWithConversationReceipt(
 		return nil, nil, false, err
 	}
 
-	existing, err := r.readConversationMessageTx(ctx, tx, message.ID)
+	existing, err := conversationtx.ReadMessage(ctx, tx, message.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r.insertAgentPlanMessage(ctx, tx, base, message, string(metadataJSON))
 	}
@@ -82,7 +83,7 @@ func (r *Repository) updateAgentPlanMessage(
 		return nil, nil, false, err
 	}
 	receipt := &models.ConversationMutationReceipt{}
-	if err := r.populateConversationMessageReceipt(
+	if err := conversationtx.MessageReceipt(
 		ctx, tx, receipt, base, existing, models.ConversationMutationUpsert,
 	); err != nil {
 		return nil, nil, false, err
@@ -148,7 +149,7 @@ func (r *Repository) insertAgentPlanMessage(
 		return nil, nil, false, err
 	}
 	receipt := &models.ConversationMutationReceipt{}
-	if err := r.populateConversationMessageReceipt(
+	if err := conversationtx.MessageReceipt(
 		ctx, tx, receipt, base, message, models.ConversationMutationUpsert,
 	); err != nil {
 		return nil, nil, false, err

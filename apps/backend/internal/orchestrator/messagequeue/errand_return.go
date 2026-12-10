@@ -8,16 +8,24 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+
+	"github.com/kandev/kandev/internal/task/models"
+	"github.com/kandev/kandev/internal/task/repository/conversationtx"
 )
+
+type ErrandAdmissionReceipt struct {
+	ManagedInputReceipt
+	Conversation *models.ConversationMutationReceipt
+}
 
 // AdmitErrandReturn joins the immutable outbox, transcript and managed FIFO under
 // the same admission lock as ordinary prompts. Only the outbox supplies content.
-func (s *Service) AdmitErrandReturn(ctx context.Context, identity QueueSessionIdentity, id string) (ManagedInputReceipt, error) {
+func (s *Service) AdmitErrandReturn(ctx context.Context, identity QueueSessionIdentity, id string) (ErrandAdmissionReceipt, error) {
 	repo, ok := s.repo.(*sqliteRepository)
 	if !ok {
-		return ManagedInputReceipt{}, ErrEntryNotFound
+		return ErrandAdmissionReceipt{}, ErrEntryNotFound
 	}
-	var receipt ManagedInputReceipt
+	var receipt ErrandAdmissionReceipt
 	err := s.WithSessionAdmission(ctx, identity.SessionID, func(ctx context.Context) error {
 		var err error
 		receipt, err = repo.admitErrandReturn(ctx, identity, id, s.MaxPerSession())
@@ -38,10 +46,10 @@ type errandReturn struct {
 	ReceiptID  string `db:"receipt_id"`
 }
 
-func (r *sqliteRepository) admitErrandReturn(ctx context.Context, identity QueueSessionIdentity, id string, maxQueue int) (ManagedInputReceipt, error) {
+func (r *sqliteRepository) admitErrandReturn(ctx context.Context, identity QueueSessionIdentity, id string, maxQueue int) (ErrandAdmissionReceipt, error) {
 	tx, unlock, err := r.beginManagedInputTx(ctx, identity, "errand return", true)
 	if err != nil {
-		return ManagedInputReceipt{}, err
+		return ErrandAdmissionReceipt{}, err
 	}
 	defer func() { _ = tx.Rollback(); unlock() }()
 	var out errandReturn
@@ -51,62 +59,62 @@ func (r *sqliteRepository) admitErrandReturn(ctx context.Context, identity Queue
  JOIN task_session_turns turn ON turn.id=e.origin_turn_id AND turn.task_session_id=s.id AND turn.task_id=t.id
  WHERE e.id=? AND e.task_id=? AND e.session_id=? AND e.incarnation_id=? AND (o.state='queued' OR (o.state='pending' AND s.state IN ('RUNNING','IDLE','WAITING_FOR_INPUT','STARTING')))`), id, identity.TaskID, identity.SessionID, identity.SessionIncarnationID)
 	if err != nil {
-		return ManagedInputReceipt{}, err
+		return ErrandAdmissionReceipt{}, err
 	}
 	if fmt.Sprintf("%x", sha256.Sum256([]byte(out.Payload))) != out.Digest {
-		return ManagedInputReceipt{}, ErrQueueIDConflict
+		return ErrandAdmissionReceipt{}, ErrQueueIDConflict
 	}
 	receipt, err := r.enqueueErrandReport(ctx, tx, identity, out, maxQueue)
 	if err != nil {
-		return ManagedInputReceipt{}, err
+		return ErrandAdmissionReceipt{}, err
 	}
 	if err = tx.Commit(); err != nil {
-		return ManagedInputReceipt{}, err
+		return ErrandAdmissionReceipt{}, err
 	}
 	return receipt, nil
 }
 
-func (r *sqliteRepository) enqueueErrandReport(ctx context.Context, tx *sqlx.Tx, identity QueueSessionIdentity, out errandReturn, maxQueue int) (ManagedInputReceipt, error) {
+func (r *sqliteRepository) enqueueErrandReport(ctx context.Context, tx *sqlx.Tx, identity QueueSessionIdentity, out errandReturn, maxQueue int) (ErrandAdmissionReceipt, error) {
 	request := ManagedInputRequest{ID: out.InputID, OccurrenceKey: out.Occurrence, PayloadDigest: out.Digest, Payload: out.Payload, Origin: "errand"}
 	msg := managedInputQueueMessage(identity, request)
 	msg.Metadata[MetadataDurableTranscriptMessageID] = out.MessageID
 	msg.Metadata["errand_id"] = out.ID
 	fp, err := managedInputFingerprint(identity, request)
 	if err != nil {
-		return ManagedInputReceipt{}, err
+		return ErrandAdmissionReceipt{}, err
 	}
 	qfp, err := queueAdmissionFingerprint(identity, msg)
 	if err != nil {
-		return ManagedInputReceipt{}, err
+		return ErrandAdmissionReceipt{}, err
 	}
 	receipt, replay, err := r.admitManagedInputTx(ctx, tx, identity, request, maxQueue, fp, qfp, msg)
 	if err != nil {
-		return ManagedInputReceipt{}, err
+		return ErrandAdmissionReceipt{}, err
 	}
 	if receipt.ID != out.InputID || replay != (out.State == "queued") {
-		return ManagedInputReceipt{}, ErrQueueIDConflict
+		return ErrandAdmissionReceipt{}, ErrQueueIDConflict
 	}
 	meta, err := json.Marshal(map[string]string{"errand_id": out.ID, "digest": out.Digest})
 	if err != nil {
-		return ManagedInputReceipt{}, err
+		return ErrandAdmissionReceipt{}, err
 	}
 	if replay {
 		if err := out.verifyReplay(ctx, tx, identity, string(meta), qfp); err != nil {
-			return ManagedInputReceipt{}, err
+			return ErrandAdmissionReceipt{}, err
 		}
-		return receipt, nil
+		return ErrandAdmissionReceipt{ManagedInputReceipt: receipt}, nil
 	}
 
 	now := time.Now().UTC()
-	_, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO task_session_messages(id,task_session_id,task_id,turn_id,author_type,content,metadata,created_at,updated_at) VALUES(?,?,?,?,'user',?,?,?,?)`), out.MessageID, identity.SessionID, identity.TaskID, out.TurnID, out.Payload, string(meta), now, now)
+	mutation, err := conversationtx.InsertMessage(ctx, tx, &models.Message{ID: out.MessageID, TaskID: identity.TaskID, TaskSessionID: identity.SessionID, TurnID: out.TurnID, AuthorType: models.MessageAuthorUser, Type: models.MessageTypeMessage, Content: out.Payload, CreatedAt: now, UpdatedAt: now}, string(meta))
 	if err != nil {
-		return ManagedInputReceipt{}, err
+		return ErrandAdmissionReceipt{}, err
 	}
 	_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errand_returns SET state='queued',receipt_id=? WHERE errand_id=?"), receipt.ID, out.ID)
 	if err != nil {
-		return ManagedInputReceipt{}, err
+		return ErrandAdmissionReceipt{}, err
 	}
-	return receipt, nil
+	return ErrandAdmissionReceipt{ManagedInputReceipt: receipt, Conversation: mutation}, nil
 }
 
 func (out errandReturn) verifyReplay(ctx context.Context, tx *sqlx.Tx, identity QueueSessionIdentity, meta, qfp string) error {

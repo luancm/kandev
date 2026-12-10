@@ -5,7 +5,9 @@ import (
 	"fmt"
 
 	"github.com/jmoiron/sqlx"
+
 	"github.com/kandev/kandev/internal/task/models"
+	"github.com/kandev/kandev/internal/task/repository/conversationtx"
 )
 
 type canonicalConversationRow struct {
@@ -28,7 +30,7 @@ func (r *Repository) beginCanonicalConversationChanges(ctx context.Context, tx *
 			return nil, fmt.Errorf("canonical delivery batch contains multiple sessions")
 		}
 	}
-	base, err := r.ensureConversationRevisionTx(ctx, tx, sessionID)
+	base, err := conversationtx.LockRevision(ctx, tx, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +78,7 @@ func (r *Repository) canonicalConversationOperation(ctx context.Context, tx *sql
 		}
 		operation.Turn, operation.SessionID, operation.TaskID = turn, turn.TaskSessionID, turn.TaskID
 	} else {
-		message, err := r.readConversationMessageTx(ctx, tx, row.id)
+		message, err := conversationtx.ReadMessage(ctx, tx, row.id)
 		if err != nil {
 			return operation, err
 		}

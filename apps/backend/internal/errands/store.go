@@ -8,15 +8,17 @@ import (
 	"fmt"
 
 	"github.com/jmoiron/sqlx"
+
 	"github.com/kandev/kandev/internal/db"
 	"github.com/kandev/kandev/internal/db/dialect"
+	"github.com/kandev/kandev/internal/task/models"
 )
 
 type Store struct {
 	pool         *db.Pool
 	returnsReady chan struct{}
 	barrier      *db.DurabilityBarrier
-	publish      func(context.Context, string)
+	publish      func(context.Context, *models.ConversationMutationReceipt)
 }
 
 const schema = `
