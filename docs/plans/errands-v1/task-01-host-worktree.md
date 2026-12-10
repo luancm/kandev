@@ -111,6 +111,17 @@ systemd-run --user --scope --quiet -p MemoryHigh=3G -p MemoryMax=4G -p MemorySwa
   go test -trimpath -race -count=1 -timeout=15m -v ./internal/backendapp -run '^TestErrandHostWorktreeProvider$'
 ```
 
+**Review receipt.** Runtime and public workflow commit `2ef2e986d76ee5133245fff384163e26d139a8e2` builds on shared protected-stop commit `a6068a97d0`. The repeatable race-enabled provider test above passed in 351.86 seconds. Worker/parent/sibling bytes were 162/128/330 at stop and 162/144/346 two seconds later. The restarted disposable backend read both exact receipts, and the original parent retrieved succeeded and cancelled. See `../evidence/wo01-single-user-20261210/repeatable-provider.log` for IDs. Earlier test-driver trials exposed startup and control-turn timing assumptions. The final driver waits for readiness and the ordinary control turns to finish before restarting.
+
+The following checks passed from `apps/backend`. The PostgreSQL wrapper set the DSN for the disposable PostgreSQL 16 socket only. Store conformance took 348.22 seconds. The scoped commit hook ran gofmt, architecture checks and changed-package Go lint successfully. `git diff --cached --check` passed. The host OOM-restarted the operator service during an earlier overlapping verification run. The repeatable proof and final checks used serialized resource-capped scopes and the service remained active.
+
+```sh
+/tmp/wo01-pg-fZfTP063/test go test -trimpath -race ./internal/errands/... ./internal/persistence/storeconformance -count=1
+go run -trimpath ./cmd/sqlguard ./internal
+go test -trimpath -race ./internal/agent/runtime/lifecycle ./internal/orchestrator/executor ./internal/orchestrator/messagequeue -run 'Test.*(Errand|RunSession|RunOwner|ManagedInput|WorkspaceReuse)' -count=1
+KANDEV_TEST_USER_SYSTEMD=1 KANDEV_TEST_PINNED_CODEX_ACP=/tmp/wo01-close-48qEIT1R/bridge/node_modules/.bin/codex-acp go test -trimpath -race -count=1 ./internal/agentctl/server/workerdomain ./internal/agentctl/server/instance ./internal/agentctl/server/process ./internal/task/service -run 'Test.*(Protected|Errand|ArchiveReclaimPreserves|DeleteTaskTreeStop)'
+```
+
 **Blocked on Linux writer containment, 2026-12-03.** Keep orders 02–04 on hold and the ownership ADR proposed. The standalone stop call succeeded in the provider probe. Its durable process identity covered the bridge's group, while the tool writer ran in a separate OS session and group. The approved stop contract requires an out-of-group writer to leave cancellation unconfirmed.
 
 The clean dedicated branch `feature/prove-errands-on-a-d-y9s` matched the parent at `77f572ab9f307c3b28bca46af67d8d7bb902c045`. `git merge-base --is-ancestor 68573ca360 HEAD` passed. `git fetch --no-tags upstream main` and `git merge-base HEAD upstream/main` confirmed canonical base `b581c31ac5704552f80f7d189e5fff72d3b32e9b`. Order 01 has no preceding implementation order.
