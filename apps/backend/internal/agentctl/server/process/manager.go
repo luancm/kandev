@@ -936,10 +936,10 @@ func (m *Manager) AdmitDeliverySubmission(ctx context.Context, submission journa
 		return journal.Submission{}, err
 	}
 	m.deliveryActiveMu.RLock()
-	blocked := m.deliveryBlocked
+	blockedErr := m.deliveryBlockedErrorLocked()
 	m.deliveryActiveMu.RUnlock()
-	if blocked {
-		return journal.Submission{}, errDeliveryPressure
+	if blockedErr != nil {
+		return journal.Submission{}, blockedErr
 	}
 	if submission.StreamID == "" {
 		submission.StreamID = m.DeliveryStreamID()
@@ -965,9 +965,9 @@ func (m *Manager) DispatchDeliverySubmission(
 		return journal.Submission{}, err
 	}
 	m.deliveryActiveMu.Lock()
-	if m.deliveryBlocked {
+	if blockedErr := m.deliveryBlockedErrorLocked(); blockedErr != nil {
 		m.deliveryActiveMu.Unlock()
-		return journal.Submission{}, errDeliveryPressure
+		return journal.Submission{}, blockedErr
 	}
 	m.deliveryActiveID = id
 	m.deliveryActiveMu.Unlock()

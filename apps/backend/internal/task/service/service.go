@@ -625,6 +625,7 @@ type Service struct {
 	taskStateActivity              TaskStateActivityLogger
 	secretStore                    secrets.SecretStore
 	orgSecrets                     OrgSecretAuthority
+	profileSlotSecrets             workspaceSlotSecretAuthority
 	taskSecretUse                  TaskSecretUseChecker
 	workspaceSecretDeleter         WorkspaceSecretDeleter
 	baseBranchPusher               AgentBaseBranchPusher
