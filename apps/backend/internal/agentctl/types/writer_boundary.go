@@ -1,5 +1,9 @@
 package types
 
+import "errors"
+
+var ErrWriterIdentityUnverified = errors.New("protected writer identity is unverified")
+
 // WriterBoundary identifies a manager-held Linux service and retained slice.
 type WriterBoundary struct {
 	Manager, Boot, SliceInvocation, ServiceInvocation string

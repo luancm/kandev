@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kandev/kandev/internal/agentctl/types"
 	"github.com/kandev/kandev/internal/common/logger"
 	"github.com/kandev/kandev/internal/errands"
 	"github.com/stretchr/testify/require"
@@ -88,6 +89,7 @@ func TestErrandRecoveryOriginalAttempt(t *testing.T) {
 type allocationRecovery struct {
 	heldErrandLaunch
 	available atomic.Bool
+	statusErr error
 }
 
 // A lost create reply leaves a real allocation without a SQL boundary.
@@ -98,7 +100,7 @@ func (rt *allocationRecovery) AllocateErrand(ctx context.Context, w errands.Work
 
 func (rt *allocationRecovery) RecoverErrand(_ context.Context, _ errands.Work, _ errands.Boundary) (errands.Boundary, error) {
 	if !rt.available.Load() {
-		return errands.Boundary{}, errands.ErrUnavailable
+		return errands.Boundary{}, rt.statusErr
 	}
 	return rt.boundary, nil
 }
@@ -120,13 +122,16 @@ func TestErrandRecoveryBeforePrompt(t *testing.T) {
 				if stage == "bound" {
 					require.NoError(t, f.store.Bind(ctx, a, b))
 				}
-				rt := &allocationRecovery{heldErrandLaunch: heldErrandLaunch{last: errands.Work{Attempt: a}, work: make(chan errands.Work, 1), prompt: make(chan struct{}), boundary: b}}
+				rt := &allocationRecovery{statusErr: errands.ErrUnavailable, heldErrandLaunch: heldErrandLaunch{last: errands.Work{Attempt: a}, work: make(chan errands.Work, 1), prompt: make(chan struct{}), boundary: b}}
 				unknown := stage == "unknown-allocation" || stage == "lost-create-reply"
 				rt.available.Store(!unknown)
+				wantReason := "writer_unavailable"
 				if stage == "lost-create-reply" {
 					rt.resume = make(chan struct{})
 					close(rt.resume)
 					rt.reject = errands.ErrUnavailable
+					rt.statusErr = types.ErrWriterIdentityUnverified
+					wantReason = "writer_identity_unverified"
 				}
 				reopened, err := errands.NewStore(f.reopen())
 				require.NoError(t, err)
@@ -138,7 +143,7 @@ func TestErrandRecoveryBeforePrompt(t *testing.T) {
 						return false
 					}
 					if unknown {
-						return d.State == "stop_unconfirmed" && d.Stop == nil && d.RecoveryReason == "writer_unavailable"
+						return d.State == "stop_unconfirmed" && d.Stop == nil && d.RecoveryReason == wantReason
 					}
 					return d.State == "failed" && d.Stop != nil && d.Stop.AttemptID == a.ID && d.Stop.Boundary == b
 				}, 5*time.Second, 30*time.Millisecond)
@@ -146,7 +151,7 @@ func TestErrandRecoveryBeforePrompt(t *testing.T) {
 					summaries, err := f.store.ReadTaskSummaries(ctx, errands.TaskScope{WorkspaceID: f.origin.WorkspaceID, TaskID: f.origin.TaskID}, []string{a.ErrandID})
 					require.NoError(t, err)
 					require.Len(t, summaries, 1)
-					require.Equal(t, "writer_unavailable", summaries[0].RecoveryReason)
+					require.Equal(t, wantReason, summaries[0].RecoveryReason)
 					rt.available.Store(true)
 					require.Eventually(t, func() bool {
 						d, err := reopened.Get(ctx, f.origin, a.ErrandID)
@@ -167,4 +172,22 @@ func TestErrandRecoveryBeforePrompt(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestErrandUpgradeBackfillsRecoveryReason(t *testing.T) {
+	withDatabases(t, func(t *testing.T, f *fixture) {
+		ctx := t.Context()
+		a, _, err := f.store.Reserve(ctx, f.origin, f.brief, f.profile)
+		require.NoError(t, err)
+		db := f.pool.Writer()
+		db.MustExec("ALTER TABLE errands DROP COLUMN recovery_reason")
+		db.MustExec(db.Rebind("UPDATE errands SET state='stop_unconfirmed' WHERE id=?"), a.ErrandID)
+		for range 2 {
+			store, err := errands.NewStore(f.reopen())
+			require.NoError(t, err)
+			d, err := store.Get(ctx, f.origin, a.ErrandID)
+			require.NoError(t, err)
+			require.Equal(t, "writer_stop_unverified", d.RecoveryReason)
+		}
+	})
 }

@@ -95,7 +95,10 @@ func (r *permissionRuntime) StopWriter(ctx context.Context, id, token string, ex
 	}
 	return types.WriterStatus{Stopped: true, PlacementClosed: true, StartsDrained: true, Empty: true, ExecutionID: id, AllocationToken: token, AttemptID: r.attempt.ID, Boundary: r.boundary}, nil
 }
-func (r *permissionRuntime) ReleaseWriter(context.Context, string, string, types.WriterBoundary) error {
+func (r *permissionRuntime) ReleaseWriter(_ context.Context, a errands.Attempt, expected types.WriterBoundary) error {
+	if a.ID != r.attempt.ID || a.ExecutionID != r.attempt.ExecutionID || a.Token != r.attempt.Token || expected != r.boundary {
+		return errands.ErrConflict
+	}
 	return nil
 }
 

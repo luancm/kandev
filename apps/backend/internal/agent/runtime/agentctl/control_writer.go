@@ -62,6 +62,9 @@ func (c *ControlClient) writerResponse(ctx context.Context, id, token, op string
 	}
 	if resp.StatusCode != http.StatusOK {
 		defer func() { _ = resp.Body.Close() }()
+		if op == "status" && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusConflict) {
+			return nil, fmt.Errorf("%w (HTTP %d)", types.ErrWriterIdentityUnverified, resp.StatusCode)
+		}
 		return nil, fmt.Errorf("protected writer %s unconfirmed (HTTP %d)", op, resp.StatusCode)
 	}
 	return resp, nil
@@ -87,7 +90,7 @@ func validateWriterStatus(s types.WriterStatus, id, token, op string) error {
 		return nil
 	}
 	if !s.Boundary.Valid() || s.ExecutionID != id || s.AllocationToken != token {
-		return errors.New("protected writer response lacks matching identity")
+		return types.ErrWriterIdentityUnverified
 	}
 	if op == types.WriterBoundaryStop && (!s.Stopped || !s.PlacementClosed || !s.StartsDrained || !s.Empty) {
 		return errors.New("protected writer response lacks stop evidence")
