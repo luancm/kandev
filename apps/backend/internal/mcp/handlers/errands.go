@@ -41,9 +41,10 @@ func (h *Handlers) parentErrand(ctx context.Context, msg *ws.Message) (*ws.Messa
 		return ws.NewResponse(msg.ID, msg.Action, admission)
 	}
 	var req struct {
-		ID    string `json:"errand_id"`
-		After int64  `json:"after"`
-		Limit int    `json:"limit"`
+		ID     string `json:"errand_id"`
+		After  int64  `json:"after"`
+		Cursor string `json:"cursor"`
+		Limit  int    `json:"limit"`
 	}
 	if err := json.Unmarshal(msg.Payload, &req); err != nil || req.ID == "" {
 		return ws.NewError(msg.ID, msg.Action, ws.ErrorCodeBadRequest, "Invalid errand request", nil)
@@ -55,7 +56,7 @@ func (h *Handlers) parentErrand(ctx context.Context, msg *ws.Message) (*ws.Messa
 		}
 		return ws.NewResponse(msg.ID, msg.Action, detail)
 	}
-	page, err := h.errands.Read(ctx, o, req.ID, req.After, req.Limit)
+	page, err := h.errands.ReadPosition(ctx, o, req.ID, req.After, req.Cursor, req.Limit)
 	if err != nil {
 		return errandError(msg, err)
 	}

@@ -133,6 +133,12 @@ func TestErrandPaging(t *testing.T) {
 	require.Equal(t, "no-store", first.Header().Get("Cache-Control"))
 	var page errands.TaskOutput
 	require.NoError(t, json.Unmarshal(first.Body.Bytes(), &page))
+	require.Empty(t, page.Items)
+	require.NotEmpty(t, page.Next)
+	observation := request("limit=1&after=" + page.Next)
+	require.Equal(t, http.StatusOK, observation.Code, observation.Body.String())
+	page = errands.TaskOutput{}
+	require.NoError(t, json.Unmarshal(observation.Body.Bytes(), &page))
 	require.Equal(t, []errands.OutputItem{{Sequence: 2, Kind: "message_chunk", Text: "first observation"}}, page.Items)
 	require.NotEmpty(t, page.Next)
 	second := request("limit=1&after=" + page.Next)

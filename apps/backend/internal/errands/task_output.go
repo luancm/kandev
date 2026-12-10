@@ -78,7 +78,7 @@ func (s *Store) ReadTaskOutput(ctx context.Context, scope TaskScope, id, after s
 	if err != nil {
 		return page, err
 	}
-	rows, err := tx.QueryxContext(ctx, tx.Rebind("SELECT sequence,frame FROM errand_events WHERE attempt_id=? AND stream_id=? AND sequence>=? ORDER BY sequence LIMIT ?"), r.ID, r.StreamID, cursor.Sequence, outputPageRows+1)
+	rows, err := tx.QueryxContext(ctx, tx.Rebind("SELECT sequence,frame FROM errand_events WHERE attempt_id=? AND stream_id=? AND sequence>=? ORDER BY sequence LIMIT ?"), r.ID, r.StreamID, cursor.Sequence, limit+1)
 	if err != nil {
 		return page, err
 	}
@@ -98,7 +98,7 @@ func buildTaskOutput(rows *sqlx.Rows, cursor outputCursor, limit int) (TaskOutpu
 		if frame.Sequence == cursor.Sequence {
 			offset = cursor.Offset
 		}
-		if i == outputPageRows {
+		if i == limit {
 			page.Next = (outputCursor{cursor.Attempt, frame.Sequence, offset}).encode()
 			return page, nil
 		}
