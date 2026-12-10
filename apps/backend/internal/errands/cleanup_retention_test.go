@@ -23,6 +23,12 @@ func TestErrandReleasesOutputAfterDeletedOrigin(t *testing.T) {
 		writer.MustExec(writer.Rebind("INSERT INTO errand_events(attempt_id,stream_id,sequence,frame) VALUES(?,?,?,?)"),
 			a.ID, a.StreamID, 1, `{"type":"message_chunk","text":"old output"}`)
 		seedHistoryDisplay(t, writer, a, 1, "message_chunk", "old output")
+		_, err = errands.NewStore(f.reopen())
+		require.NoError(t, err)
+		var rawChunks int
+		const countRawChunks = "SELECT COUNT(*) FROM errand_raw_chunks WHERE attempt_id=?"
+		require.NoError(t, writer.Get(&rawChunks, writer.Rebind(countRawChunks), a.ID))
+		require.Equal(t, 1, rawChunks)
 		_, err = f.store.Cancel(ctx, f.origin, a.ErrandID)
 		require.NoError(t, err)
 		queue, err := messagequeue.NewSQLiteRepository(writer, f.pool.Reader())
@@ -51,6 +57,8 @@ func TestErrandReleasesOutputAfterDeletedOrigin(t *testing.T) {
 		var chunks int
 		require.NoError(t, writer.Get(&chunks, writer.Rebind("SELECT COUNT(*) FROM errand_display_chunks WHERE attempt_id=?"), a.ID))
 		require.Zero(t, chunks)
+		require.NoError(t, writer.Get(&rawChunks, writer.Rebind(countRawChunks), a.ID))
+		require.Zero(t, rawChunks)
 		var attempts, returns int
 		require.NoError(t, writer.Get(&attempts, writer.Rebind("SELECT COUNT(*) FROM errand_attempts WHERE id=?"), a.ID))
 		require.NoError(t, writer.Get(&returns, writer.Rebind("SELECT COUNT(*) FROM errand_returns WHERE errand_id=?"), a.ErrandID))

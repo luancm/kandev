@@ -102,15 +102,20 @@ func (r record) detail(ctx context.Context, tx *sqlx.Tx) (Detail, error) {
 
 func (s *Store) parent(ctx context.Context, o Origin, id string, work func(*sqlx.Tx, record) error) error {
 	return s.transaction(ctx, o.TaskID, func(tx *sqlx.Tx) error {
-		var r record
-		err := tx.GetContext(ctx, &r, tx.Rebind(ownedRecord+` JOIN task_sessions s ON s.id=e.session_id AND s.task_id=e.task_id AND s.queue_incarnation_id=e.incarnation_id
- JOIN tasks t ON t.id=s.task_id AND t.workspace_id=e.workspace_id
- WHERE t.archived_at IS NULL AND s.state IN ('RUNNING','IDLE','WAITING_FOR_INPUT') AND e.id=? AND e.workspace_id=? AND e.task_id=? AND e.session_id=?`), id, o.WorkspaceID, o.TaskID, o.SessionID)
+		r, err := getParentRecord(ctx, tx, o, id)
 		if err != nil {
 			return err
 		}
 		return work(tx, r)
 	})
+}
+
+func getParentRecord(ctx context.Context, tx *sqlx.Tx, o Origin, id string) (record, error) {
+	var r record
+	err := tx.GetContext(ctx, &r, tx.Rebind(ownedRecord+` JOIN task_sessions s ON s.id=e.session_id AND s.task_id=e.task_id AND s.queue_incarnation_id=e.incarnation_id
+ JOIN tasks t ON t.id=s.task_id AND t.workspace_id=e.workspace_id
+ WHERE t.archived_at IS NULL AND s.state IN ('RUNNING','IDLE','WAITING_FOR_INPUT') AND e.id=? AND e.workspace_id=? AND e.task_id=? AND e.session_id=?`), id, o.WorkspaceID, o.TaskID, o.SessionID)
+	return r, admissionError(err)
 }
 
 func (s *Store) Get(ctx context.Context, o Origin, id string) (Detail, error) {
