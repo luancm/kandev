@@ -50,6 +50,7 @@ func (s *Store) CancelTask(ctx context.Context, scope TaskScope, id string) (Det
 
 // Summary holds the small fields needed while an entry is visible.
 type Summary struct {
+	RecoveryReason string `db:"recovery_reason" json:"recovery_reason,omitempty"`
 	WakeDisposition
 	ID          string `db:"id" json:"errand_id"`
 	Profile     string `db:"profile_id" json:"profile_id"`
@@ -71,7 +72,7 @@ func (s *Store) ReadTaskSummaries(ctx context.Context, scope TaskScope, ids []st
 	if dialect.IsPostgres(db.DriverName()) {
 		reportSummary = "(CAST(e.report AS jsonb)->>'summary')"
 	}
-	query, args, err := sqlx.In(`SELECT e.id,e.profile_id,e.model,e.state,COALESCE(o.state,'') AS return_state,
+	query, args, err := sqlx.In(`SELECT e.id,e.profile_id,e.model,e.state,e.recovery_reason,COALESCE(o.state,'') AS return_state,
 	 CASE WHEN a.stop_receipt<>'' AND e.report<>'' THEN COALESCE(substr(`+reportSummary+`,1,320),'') ELSE '' END AS report_summary
 	 FROM errands e JOIN errand_attempts a ON a.errand_id=e.id LEFT JOIN errand_returns o ON o.errand_id=e.id `+
 		taskRecordScope+" AND e.id IN (?)", scope.TaskID, scope.WorkspaceID, ids)

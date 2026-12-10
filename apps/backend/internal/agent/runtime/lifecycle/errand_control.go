@@ -8,6 +8,7 @@ import (
 	"github.com/kandev/kandev/internal/agentctl/journal"
 	"github.com/kandev/kandev/internal/agentctl/types"
 	"github.com/kandev/kandev/internal/errands"
+	"github.com/kandev/kandev/internal/task/models"
 	v1 "github.com/kandev/kandev/pkg/api/v1"
 )
 
@@ -88,7 +89,7 @@ func (m *Manager) StopWriter(ctx context.Context, id, token string, expected typ
 	return status, err
 }
 
-func (m *Manager) ReleaseWriter(ctx context.Context, id, token string, b types.WriterBoundary) error {
+func (m *Manager) ReleaseWriter(ctx context.Context, a errands.Attempt, b types.WriterBoundary) error {
 	s, err := m.errandStandalone()
 	if err != nil {
 		return err
@@ -98,16 +99,17 @@ func (m *Manager) ReleaseWriter(ctx context.Context, id, token string, b types.W
 		return err
 	}
 	defer release()
-	if err = control.ReleaseWriter(controlCtx, id, token, b); err != nil {
+	if err = control.ReleaseWriter(controlCtx, a.ExecutionID, a.Token, b); err != nil {
 		return err
 	}
-	if e, ok := m.executionStore.Get(id); ok && e.Owner.Kind == ExecutionOwnerErrand && e.Owner.AllocationToken == token {
-		if m.runningWriter != nil {
-			if err = m.runningWriter.RepairExecutorRunningDead(ctx, executionInventorySessionID(e)); err != nil {
-				return err
-			}
-		}
-		m.RemoveExecution(id)
+	// The attempt-specific inventory key survives loss of the in-memory execution.
+	owner := ExecutionOwner{Kind: ExecutionOwnerErrand, ErrandID: a.ErrandID, AttemptID: a.ID}
+	err = m.retireErrandInventory(ctx, owner, a.ExecutionID)
+	if err != nil {
+		return err
+	}
+	if e, ok := m.executionStore.Get(a.ExecutionID); ok && e.Owner.Kind == ExecutionOwnerErrand && e.Owner.AllocationToken == a.Token {
+		m.RemoveExecution(a.ExecutionID)
 	}
 	return nil
 }
@@ -128,4 +130,14 @@ func (m *Manager) ReadStoppedJournal(ctx context.Context, a errands.Attempt, b t
 		err = errors.Join(err, lease.CheckCurrent())
 	}
 	return page, err
+}
+
+func (m *Manager) retireErrandInventory(ctx context.Context, owner ExecutionOwner, executionID string) error {
+	// The immutable attempt and execution identify the row across heartbeat updates.
+	row := &models.ExecutorRunning{SessionID: owner.inventoryID(""), AgentExecutionID: executionID}
+	err := m.repairPersistedStandaloneRow(ctx, row)
+	if errors.Is(err, models.ErrExecutorRunningNotFound) {
+		return nil
+	}
+	return err
 }

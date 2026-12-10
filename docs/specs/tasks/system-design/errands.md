@@ -130,7 +130,7 @@ The trusted same-account manager closes placement and prompt admission, drains i
 
 Teardown can append journal frames after report submission. Drain producers and retain the stopped allocation, its open journal object and final sequence. Keep ordinary inventory replay rules in force. The authenticated control route checks the token, stopped boundary, execution, attempt, submission, stream and harness generation before serving bounded read-only pages. Project contiguous frames through the final sequence. Check that sequence against the SQL cursor in the terminal and outbox transaction. Release the handle only after the commit is durable. A missing page, changed owner or unavailable object retains the attachment and candidate. Retry eligible failures against the original allocation.
 
-After backend restart, use the committed receipt or reconnect to the same manager incarnation and retained handle. A recreated pathname, recycled object number, missing handle or incomplete writer coverage leaves `stop_unconfirmed`. Keep the attachment and block checkout release. A stale cancellation cannot act on a successor's domain. The existing closed-admission proof still settles an attempt that never allocated.
+After backend restart, use the committed receipt or reconnect to the same manager incarnation and retained handle. A recreated pathname, recycled object number, missing handle or incomplete writer coverage leaves `stop_unconfirmed`. Keep the attachment and block checkout release. A stale cancellation cannot act on a successor's domain. The existing closed-admission proof still settles an attempt that never allocated. Detail and summary responses carry a bounded `recovery_reason` until reattachment or settlement.
 
 ## Parent return
 

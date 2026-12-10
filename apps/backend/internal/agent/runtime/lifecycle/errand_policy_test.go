@@ -14,15 +14,17 @@ import (
 	"github.com/kandev/kandev/internal/db"
 	"github.com/kandev/kandev/internal/errands"
 	"github.com/kandev/kandev/internal/executors/policy"
+	"github.com/kandev/kandev/internal/mcp/scope"
 	"github.com/kandev/kandev/internal/orchestrator/messagequeue"
 	"github.com/kandev/kandev/internal/persistence"
 	"github.com/kandev/kandev/internal/task/models"
+	"github.com/kandev/kandev/internal/task/repository/sqlite"
 	"github.com/stretchr/testify/require"
 )
 
 // @covers AC-TASKS-ERRANDS-005.1
 func TestErrandRecoveryPolicyDrain(t *testing.T) {
-	for _, mode := range []string{"active", "recovered", "unreachable"} {
+	for _, mode := range []string{"active", "recovered", "unreachable", "candidate", "receipt"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			repo, conn := openRetentionLifecycleRepository(t, filepath.Join(t.TempDir(), "policy.db"))
@@ -73,6 +75,10 @@ VALUES('errand','workspace','task','session','incarnation','turn','request','fix
 			if mode == "active" {
 				require.NoError(t, m.executionStore.Add(&AgentExecution{ID: "worker", Owner: owner, RuntimeName: executor.NameStandalone, ExecutorType: "worktree"}))
 			}
+			if mode == "candidate" || mode == "receipt" {
+				verifyErrandRestartInventory(t, repo, store, m, row, mode, b)
+				return
+			}
 			drainErr := m.DrainExecutionPolicy(ctx)
 			var state, receipt string
 			require.NoError(t, conn.QueryRow("SELECT e.state,a.stop_receipt FROM errands e JOIN errand_attempts a ON a.errand_id=e.id").Scan(&state, &receipt))
@@ -111,4 +117,23 @@ VALUES('errand','workspace','task','session','incarnation','turn','request','fix
 			require.Equal(t, 1, n)
 		})
 	}
+}
+
+func verifyErrandRestartInventory(t *testing.T, repo *sqlite.Repository, store *errands.Store, m *Manager, row *models.ExecutorRunning, mode string, b types.WriterBoundary) {
+	t.Helper()
+	ctx := t.Context()
+	row.Status = models.ExecutorRunningStatusRunning
+	require.NoError(t, repo.UpsertExecutorRunning(ctx, row))
+	m.SetExecutorRunningWriter(repo)
+	principal := scope.ErrandPrincipal{ErrandID: "errand", AttemptID: "attempt", ExecutionID: "worker", SubmissionID: "submit", AllocationToken: "token"}
+	require.NoError(t, store.RecordReport(ctx, principal, types.ErrandReport{Outcome: "succeeded", Summary: "done", Evidence: []string{"checked"}}))
+	if mode == "receipt" {
+		require.NoError(t, store.ConfirmStop(ctx, errands.StopReceipt{Class: "linux_cgroup_v2", ErrandID: "errand", AttemptID: "attempt", ExecutionID: "worker", Token: "token", Reason: "report", Boundary: b, PlacementClosed: true, StartsDrained: true, Empty: true}))
+	}
+	stop := store.StartWorkers(ctx, m, m.logger)
+	t.Cleanup(func() { require.NoError(t, stop()) })
+	require.Eventually(t, func() bool {
+		current, err := repo.GetExecutorRunningBySessionID(ctx, row.SessionID)
+		return err == nil && current.Status == models.ExecutorRunningStatusStopped
+	}, 4*time.Second, 20*time.Millisecond)
 }

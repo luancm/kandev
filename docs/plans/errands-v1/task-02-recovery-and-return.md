@@ -99,6 +99,8 @@ The managed-input storage is reusable but its plugin-facing service is installat
 
 ## Results
 
+The [recovery delta](#recovery-delta-after-the-second-review) closes the four findings at `b1e4ff346f`. The parent owns integration and the 03b handoff.
+
 All seven reopened review findings have local fixes on `feature/recover-errands-and-h66`. Commit `e7a93e09bb` handles exact-origin return and protocol negotiation. Commit `94d7649021e614bac400bd9ec98ab133b91c7596` implements protected terminal replay and original-attempt retries. Both passed local verification and hooks. The parent owns integration. The reopened matrix and commands are in the final section.
 
 Work ran on `feature/recover-errands-and-h66` from the reviewed integration `40fb65455e39aa14c74a4f65b02a98db3c4d223a`. The parent owns integration. Local commits `3e86d97499033078a6280d123593865da2926eb9` and `f608a8e6c8758df7a664af21cab4fef83c5265c6` recover FIFO readiness and publish compact entries and canonical reports from their source transactions. Commit `1364aa87564b52d6465b4531b85611fe547626f4` implements protected reattachment, policy drain, pinned profile selection, dispatch fencing and wake recovery. All implementation commit hooks passed.
@@ -241,3 +243,28 @@ python3 scripts/list-docs.py validate
 git diff --check 40fb65455e39...HEAD
 git diff --check
 ```
+
+### Recovery delta after the second review
+
+Review `f0deb4c1-60ea-4b0f-8dd9-421b8ca2ecf8` reopened four findings at `b1e4ff346f`.
+
+- With only a saved report candidate or a committed stop receipt, a fresh manager left the persisted executor row running in both reproductions. Release now uses the durable attempt and execution to retire the exact inventory row before acknowledging release in SQL. Both cases passed against the real inventory repository.
+- Unknown allocation on SQLite reproduced the missing reason on the reviewed base. Detail and summary responses expose `recovery_reason`. The bounded codes for 03b are `writer_unavailable` (restore runtime connectivity), `writer_identity_unverified` (check the original allocation), `writer_journal_unverified` (retry final journal replay), and `writer_stop_unverified` (retry the protected stop). Reattachment or settlement clears the reason.
+- Two transactions in a disposable PostgreSQL schema reproduced SQLSTATE `40P01`. The ordinary writer held the conversation revision, while return admission held row locks needed by its insert. Admission now takes the active-task guard, the existing session turn advisory lock, then queue and session locks. The ordinary insertion commits and replay yields one report and one FIFO entry.
+- Errands now runs `goleak.VerifyTestMain` across the package with no suppressions. Full Errands and message queue race suites passed on SQLite and PostgreSQL. The preceding qualified provider and browser receipts above cover unchanged runtime behavior.
+
+Run the delta gates from `apps/backend` using the existing shared flock and bounded verification wrapper.
+
+```sh
+verify=../../../evidence/wo02/review-run
+"$verify" go test -trimpath -race ./internal/agent/runtime/lifecycle -run '^TestErrand' -count=1
+"$verify" go test -trimpath -race ./internal/errands ./internal/orchestrator/messagequeue -count=1
+"$verify" go test -trimpath -race ./internal/errands -run '^TestErrandRecoveryOriginalAttempt$' -count=1
+"$verify" go test -trimpath -race ./internal/errands -run '^TestErrandReturnConcurrentTranscriptInsert/PostgreSQL$' -count=3
+"$verify" go test -trimpath -race ./internal/task/repository/sqlite -run '^TestPostgres(PromptIndex|ActiveTurnMetadataUpdateUsesSessionTurnLock)' -count=1
+"$verify" go test -trimpath -race ./internal/persistence/storeconformance ./internal/persistence/requiredstores -count=1
+"$verify" go run -trimpath ./cmd/sqlguard ./internal
+"$verify" golangci-lint run ./internal/agent/runtime/lifecycle ./internal/errands ./internal/orchestrator/messagequeue ./internal/task/repository/sqlite ./internal/task/repository/turnsql --new-from-rev=b1e4ff346f --timeout=12m --concurrency=2
+```
+
+The delta review covered release and retry ordering, reason persistence and clearing, ordinary writer compatibility, and worker teardown. All listed gates passed. The PostgreSQL interleaving passed three consecutive runs. Store conformance and required stores passed on both databases, SQL guard exited zero, changed-package lint reported zero issues, and the documentation validators passed. The disposable PostgreSQL server was stopped.

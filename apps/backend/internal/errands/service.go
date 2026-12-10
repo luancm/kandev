@@ -112,26 +112,26 @@ func (s *Store) runOperation(ctx context.Context, rt Runtime, op operation, log 
 		return err
 	}
 	if launchErr != nil {
-		return errors.Join(launchErr, s.failWork(ctx, w.Attempt, true))
+		return errors.Join(launchErr, s.failWork(ctx, w.Attempt, ""))
 	}
 	// The runtime invokes the SQL gate at its last prompt admission point.
 	if err := rt.PromptErrand(ctx, w, func(admitCtx context.Context) error { return s.Start(admitCtx, w.Attempt) }); err != nil {
-		return errors.Join(err, s.failWork(ctx, w.Attempt, true))
+		return errors.Join(err, s.failWork(ctx, w.Attempt, ""))
 	}
 	return nil
 }
 
-func (s *Store) failWork(ctx context.Context, a Attempt, bound bool) error {
+func (s *Store) failWork(ctx context.Context, a Attempt, reason string) error {
 	return s.worker(ctx, a.ErrandID, a.ID, a.ExecutionID, a.Token, func(tx *sqlx.Tx, r record) error {
 		if r.Receipt != "" {
 			return nil
 		}
 		state := "stop_unconfirmed"
-		if bound {
+		if reason == "" {
 			state = "stopping"
 		}
 		if r.Intent != "" {
-			_, err := tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state=? WHERE id=?"), state, a.ErrandID)
+			_, err := tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state=?,recovery_reason=? WHERE id=?"), state, reason, a.ErrandID)
 			return err
 		}
 		report := types.ErrandReport{Outcome: "failed", Summary: "The worker could not finish its assigned prompt. See the retained worker output."}
@@ -139,7 +139,7 @@ func (s *Store) failWork(ctx context.Context, a Attempt, bound bool) error {
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state=?,intent='failed',report=? WHERE id=?"), state, string(body), a.ErrandID)
+		_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state=?,recovery_reason=?,intent='failed',report=? WHERE id=?"), state, reason, string(body), a.ErrandID)
 		return err
 	})
 }

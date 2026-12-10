@@ -84,6 +84,7 @@ func settle(ctx context.Context, tx *sqlx.Tx, r *record, receipt StopReceipt) er
 	if err != nil {
 		return err
 	}
+	r.RecoveryReason = ""
 	r.State = r.Intent
 	r.Receipt = string(body)
 	r.Phase = "settled"
@@ -91,7 +92,7 @@ func settle(ctx context.Context, tx *sqlx.Tx, r *record, receipt StopReceipt) er
 	if _, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errand_attempts SET phase=?,stop_receipt=?,attached_environment=NULL WHERE id=?"), r.Phase, r.Receipt, r.ID); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state=? WHERE id=?"), r.State, r.ErrandID); err != nil {
+	if _, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state=?,recovery_reason='' WHERE id=?"), r.State, r.ErrandID); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO errand_returns(errand_id,input_id,message_id,occurrence_key,payload,digest) VALUES(?,?,?,?,?,?)`), r.ErrandID, uuid.NewString(), uuid.NewString(), "errand:"+r.ErrandID+":result:v1", r.Report, digest(r.Report))
@@ -130,7 +131,7 @@ func (s *Store) ConfirmStop(ctx context.Context, p StopReceipt) error {
 		}
 		if !p.confirmedEmpty() || p.Reason != reason || r.Boundary != string(boundary) {
 			uncertain = true
-			_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state='stop_unconfirmed' WHERE id=?"), r.ErrandID)
+			_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state='stop_unconfirmed',recovery_reason='writer_stop_unverified' WHERE id=?"), r.ErrandID)
 			return err
 		}
 		var projected uint64

@@ -11,6 +11,8 @@ import (
 	"go.uber.org/zap"
 )
 
+const reasonWriterUnavailable = "writer_unavailable"
+
 // visitRetained visits only allocations that predate this service's launch loop.
 // A prompt may have reached the provider even when the caller lost its response.
 func (s *Store) visitRetained(ctx context.Context, after *string, visit func(Attempt)) error {
@@ -70,7 +72,7 @@ func (s *Store) recoverAttempt(ctx context.Context, rt Runtime, a Attempt) error
 	}
 	if b.Valid() && (intent != "" || w.Phase == phaseBound) {
 		if intent == "" {
-			return s.failWork(ctx, a, true)
+			return s.failWork(ctx, a, "")
 		}
 		return nil
 	}
@@ -82,32 +84,39 @@ func (s *Store) recoverRetainedWriter(ctx context.Context, rt Runtime, w Work, b
 		RecoverErrand(context.Context, Work, Boundary) (Boundary, error)
 	})
 	if !ok {
-		return s.failWork(ctx, w.Attempt, b.Valid())
+		if b.Valid() {
+			return s.failWork(ctx, w.Attempt, "")
+		}
+		return s.failWork(ctx, w.Attempt, reasonWriterUnavailable)
 	}
 	recoverCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	observed, recoverErr := retained.RecoverErrand(recoverCtx, w, b)
 	if b.Valid() && recoverErr != nil && !errors.Is(recoverErr, ErrUnconfirmed) {
-		return errors.Join(recoverErr, s.markRecoveryState(ctx, w.Attempt, "stop_unconfirmed"))
+		return errors.Join(recoverErr, s.markRecoveryState(ctx, w.Attempt, "stop_unconfirmed", reasonWriterUnavailable))
 	}
 	if recoverErr != nil || !observed.Valid() || (b.Valid() && b != observed) {
-		return errors.Join(ErrUnconfirmed, recoverErr, s.failWork(ctx, w.Attempt, false))
+		reason := "writer_identity_unverified"
+		if recoverErr != nil && !errors.Is(recoverErr, ErrUnconfirmed) {
+			reason = reasonWriterUnavailable
+		}
+		return errors.Join(ErrUnconfirmed, recoverErr, s.failWork(ctx, w.Attempt, reason))
 	}
 	if !b.Valid() {
 		if err := s.Bind(ctx, w.Attempt, observed); err != nil {
 			return err
 		}
-		return s.failWork(ctx, w.Attempt, true)
+		return s.failWork(ctx, w.Attempt, "")
 	}
-	return s.markRecoveryState(ctx, w.Attempt, "running")
+	return s.markRecoveryState(ctx, w.Attempt, "running", "")
 }
 
-func (s *Store) markRecoveryState(ctx context.Context, a Attempt, state string) error {
+func (s *Store) markRecoveryState(ctx context.Context, a Attempt, state, reason string) error {
 	return s.worker(ctx, a.ErrandID, a.ID, a.ExecutionID, a.Token, func(tx *sqlx.Tx, r record) error {
-		if r.Intent != "" || r.Receipt != "" || r.State == state {
+		if r.Intent != "" || r.Receipt != "" || (r.State == state && r.RecoveryReason == reason) {
 			return nil
 		}
-		_, err := tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state=? WHERE id=?"), state, a.ErrandID)
+		_, err := tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state=?,recovery_reason=? WHERE id=?"), state, reason, a.ErrandID)
 		return err
 	})
 }

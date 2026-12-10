@@ -45,7 +45,7 @@ func (h *heldErrandLaunch) PromptErrand(ctx context.Context, _ errands.Work, adm
 func (h *heldErrandLaunch) StopWriter(_ context.Context, id, token string, expected types.WriterBoundary) (types.WriterStatus, error) {
 	return types.WriterStatus{ExecutionID: id, AllocationToken: token, AttemptID: h.last.ID, Stopped: true, PlacementClosed: true, StartsDrained: true, Empty: true, Boundary: h.boundary}, nil
 }
-func (h *heldErrandLaunch) ReleaseWriter(context.Context, string, string, types.WriterBoundary) error {
+func (h *heldErrandLaunch) ReleaseWriter(context.Context, errands.Attempt, types.WriterBoundary) error {
 	return nil
 }
 

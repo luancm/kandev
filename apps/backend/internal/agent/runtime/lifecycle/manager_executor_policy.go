@@ -267,5 +267,6 @@ func (m *Manager) stopPolicyErrandInventory(ctx context.Context, row *models.Exe
 	if err = m.stopPolicyErrand(ctx, owner, row.AgentExecutionID); err != nil {
 		return err
 	}
-	return m.repairPersistedStandaloneRow(ctx, row)
+	// A previously released attempt may still have pre-reconciliation inventory.
+	return m.retireErrandInventory(ctx, owner, row.AgentExecutionID)
 }

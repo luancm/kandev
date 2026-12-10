@@ -21,7 +21,7 @@ func (s *Store) StopForExecutorPolicy(ctx context.Context, a Attempt, origin Ori
 			return nil
 		}
 		unbound = true
-		_, err := tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state='stop_unconfirmed' WHERE id=?"), a.ErrandID)
+		_, err := tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state='stop_unconfirmed',recovery_reason='writer_stop_unverified' WHERE id=?"), a.ErrandID)
 		return err
 	})
 	if err != nil {
