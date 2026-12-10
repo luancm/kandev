@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { IconArrowLeft, IconX } from "@tabler/icons-react";
 import { Button } from "@kandev/ui/button";
@@ -115,9 +115,9 @@ export function ErrandReportContent({ report }: { report: ErrandReport }) {
   );
 }
 
-function ErrandOutput({ taskId, id }: { taskId: string; id: string }) {
+function ErrandOutput({ output }: { output: ReturnType<typeof useErrandOutput> }) {
   const { t } = useTranslation();
-  const { page, after, error, loading, load } = useErrandOutput(taskId, id);
+  const { page, after, error, failedCursor, loading, load } = output;
   const section = useRef<HTMLElement>(null);
   const displayedCursor = useRef<string>(undefined);
   useLayoutEffect(() => {
@@ -148,11 +148,11 @@ function ErrandOutput({ taskId, id }: { taskId: string; id: string }) {
           className={errandButtonSize}
           variant="ghost"
           disabled={loading}
-          onClick={() => void load(error ? after : undefined)}
+          onClick={() => void load(error ? failedCursor : undefined)}
         >
           {error ? t("task:retry") : resetLabel}
         </Button>
-        {next && (
+        {next && !error && (
           <Button
             className={errandButtonSize}
             variant="outline"
@@ -171,10 +171,12 @@ function ErrandDetailBody({
   detail,
   taskId,
   refresh,
+  output,
 }: {
   detail: ErrandData;
   taskId: string;
   refresh: () => void;
+  output: ReturnType<typeof useErrandOutput>;
 }) {
   const { t } = useTranslation();
   return (
@@ -191,7 +193,7 @@ function ErrandDetailBody({
           />
         </div>
         {detail.report && <ErrandReportContent report={detail.report} />}
-        <ErrandOutput taskId={taskId} id={detail.errand_id} />
+        <ErrandOutput output={output} />
       </div>
       {isCancellableErrand(detail.state) && (
         <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
@@ -217,11 +219,18 @@ export function ErrandDetailSurface({
   const { t } = useTranslation();
   const { isMobile } = useResponsiveBreakpoint();
   const [revision, setRevision] = useState(0);
-  const state = useErrandDetail(taskId, id, revision);
+  const connected = useAppStore((state) => state.connection.status === "connected");
+  const state = useErrandDetail(taskId, id, revision, connected);
+  const output = useErrandOutput(taskId, id, state.kind === "ready", state.kind === "unavailable");
+  const denied = state.kind === "unavailable" || output.error === "unavailable";
+  useEffect(() => {
+    if (denied) refresh();
+  }, [denied, refresh]);
   const body =
-    state.kind === "ready" ? (
+    state.kind === "ready" && !denied ? (
       <ErrandDetailBody
         detail={state.detail}
+        output={output}
         taskId={taskId}
         refresh={() => {
           refresh();
@@ -230,10 +239,12 @@ export function ErrandDetailSurface({
       />
     ) : (
       <p role="status" className="p-3 text-sm">
-        {t(state.kind === "loading" ? "task:loading" : "task:errandUnavailable")}
+        {state.kind === "reconnecting" && t("chat:continuationPhase_reconnecting")}
+        {state.kind === "loading" && t("task:loading")}
+        {(denied || state.kind === "error") && t("task:errandUnavailable")}
       </p>
     );
-  const heading = state.kind === "ready" && (
+  const heading = state.kind === "ready" && !denied && (
     <div className="space-y-1 px-3 pb-2 [overflow-wrap:anywhere]">
       <h3 className="line-clamp-2 text-sm font-semibold">{state.detail.brief.name}</h3>
       <ErrandStatus entry={state.detail} />

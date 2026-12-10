@@ -1580,7 +1580,11 @@ function SessionChatPanel({
       enabled={!isArchived && !launchErrorOwned}
     >
       <SelectionActionSlotProvider>
-        <ErrandConversationScope key={resolvedSessionId ?? taskId} taskId={taskId}>
+        <ErrandConversationScope
+          key={JSON.stringify([taskId, resolvedSessionId])}
+          taskId={taskId}
+          sessionId={resolvedSessionId}
+        >
           <PanelRoot
             ref={panelRef}
             data-testid="session-chat"
