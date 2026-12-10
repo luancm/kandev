@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/kandev/kandev/internal/agentctl/types"
 	"github.com/kandev/kandev/internal/common/logger"
 	"go.uber.org/zap"
 )
@@ -92,14 +93,16 @@ func (s *Store) recoverRetainedWriter(ctx context.Context, rt Runtime, w Work, b
 	recoverCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	observed, recoverErr := retained.RecoverErrand(recoverCtx, w, b)
-	if b.Valid() && recoverErr != nil && !errors.Is(recoverErr, ErrUnconfirmed) {
-		return errors.Join(recoverErr, s.markRecoveryState(ctx, w.Attempt, "stop_unconfirmed", reasonWriterUnavailable))
-	}
-	if recoverErr != nil || !observed.Valid() || (b.Valid() && b != observed) {
-		reason := "writer_identity_unverified"
-		if recoverErr != nil && !errors.Is(recoverErr, ErrUnconfirmed) {
+	reason := "writer_identity_unverified"
+	if recoverErr != nil && !errors.Is(recoverErr, ErrUnconfirmed) {
+		if !errors.Is(recoverErr, types.ErrWriterIdentityUnverified) {
 			reason = reasonWriterUnavailable
 		}
+		if b.Valid() {
+			return errors.Join(recoverErr, s.markRecoveryState(ctx, w.Attempt, "stop_unconfirmed", reason))
+		}
+	}
+	if recoverErr != nil || !observed.Valid() || (b.Valid() && b != observed) {
 		return errors.Join(ErrUnconfirmed, recoverErr, s.failWork(ctx, w.Attempt, reason))
 	}
 	if !b.Valid() {

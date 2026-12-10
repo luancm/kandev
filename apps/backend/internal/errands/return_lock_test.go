@@ -9,6 +9,7 @@ import (
 	"github.com/kandev/kandev/internal/orchestrator/messagequeue"
 	"github.com/kandev/kandev/internal/task/models"
 	"github.com/kandev/kandev/internal/task/repository/conversationtx"
+	"github.com/kandev/kandev/internal/task/repository/turnsql"
 	"github.com/stretchr/testify/require"
 )
 
@@ -21,6 +22,9 @@ func TestErrandReturnConcurrentTranscriptInsert(t *testing.T) {
 		defer cancel()
 		a := settleReport(t, f, "concurrent")
 		peer := f.reopen()
+		peer.Writer().SetMaxOpenConns(1)
+		var admissionPID int
+		require.NoError(t, peer.Writer().GetContext(ctx, &admissionPID, "SELECT pg_backend_pid()"))
 		repo, err := messagequeue.NewSQLiteRepository(peer.Writer(), peer.Reader())
 		require.NoError(t, err)
 		q := messagequeue.NewService(repo, 3, logger.Default())
@@ -28,15 +32,14 @@ func TestErrandReturnConcurrentTranscriptInsert(t *testing.T) {
 		ordinary, err := f.pool.Writer().BeginTxx(ctx, nil)
 		require.NoError(t, err)
 		defer func() { _ = ordinary.Rollback() }()
-		_, err = ordinary.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('task-session-turn:parent',0))")
-		require.NoError(t, err)
+		require.NoError(t, turnsql.LockSessionTurnWrites(ctx, ordinary, ordinary.DriverName(), identity.SessionID))
 		_, err = conversationtx.LockRevision(ctx, ordinary, "parent")
 		require.NoError(t, err)
 		done := make(chan error, 1)
 		go func() { _, err := q.AdmitErrandReturn(ctx, identity, a.ErrandID); done <- err }()
 		require.Eventually(t, func() bool {
 			var waiting bool
-			err := ordinary.GetContext(ctx, &waiting, "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid)))")
+			err := ordinary.GetContext(ctx, &waiting, "SELECT pg_backend_pid()=ANY(pg_blocking_pids($1))", admissionPID)
 			return err == nil && waiting
 		}, 3*time.Second, 10*time.Millisecond)
 		now := time.Now().UTC()

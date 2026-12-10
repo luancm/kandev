@@ -268,3 +268,18 @@ verify=../../../evidence/wo02/review-run
 ```
 
 The delta review covered release and retry ordering, reason persistence and clearing, ordinary writer compatibility, and worker teardown. All listed gates passed. The PostgreSQL interleaving passed three consecutive runs. Store conformance and required stores passed on both databases, SQL guard exited zero, changed-package lint reported zero issues, and the documentation validators passed. The disposable PostgreSQL server was stopped.
+
+### Final two-axis delta review
+
+Reviewed `b1e4ff346f...1b9b22ebe1` on `feature/recover-errands-and-h66`. The process permission workflow reproduced a compile failure at the changed release interface. Its fixture now checks the original attempt, execution, token and boundary. A status response from a reachable peer with a missing or conflicting allocation now retains the identity-specific operator reason. The transport tests cover HTTP 404, 409, an invalid identity in a successful response and HTTP 503. The two-store tests cover the persisted reason and backfill across two consecutive opens. The coordinated PostgreSQL test now waits for the specific admission connection and shares the ordinary writer’s production lock helper.
+
+From `apps/backend`, the shared verification wrapper bounds memory and takes the project flock. The process test failed to compile before the fixture fix. After remediation the package passed in 2.492 s and the status client cases passed in 1.069 s. The lifecycle policy race passed in 2.652 s, the focused recovery and admission races in 9.950 s, and the full two-store Errands race and leak suite in 80.509 s. The preceding live Chromium/Codex runs remain the evidence for idle and busy conversation delivery. The optional review note concerns the empty recovery reason selecting the stopping state.
+
+```sh
+verify=../../../evidence/wo02/review-run
+"$verify" go test -trimpath -race ./internal/agent/runtime/lifecycle -run '^TestErrandRecoveryPolicyDrain$' -count=1
+"$verify" go test -trimpath -race ./internal/errands -run '^TestErrand(RecoveryOriginalAttempt|ReturnConcurrentTranscriptInsert)$' -count=1
+"$verify" go test -trimpath -race ./internal/agentctl/server/process -run '^TestErrandHostWorktreePermissionWorkflow$' -count=1
+"$verify" go test -trimpath -race ./internal/agent/runtime/agentctl ./internal/agentctl/server/process -run '^Test(WriterStatusIdentityFailure|ErrandHostWorktreePermissionWorkflow)$' -count=1
+"$verify" go test -trimpath -race ./internal/errands -count=1
+```
