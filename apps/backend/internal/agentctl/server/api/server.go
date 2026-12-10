@@ -297,7 +297,9 @@ func (s *Server) setupRoutes() {
 	auxHandler.RegisterRoutes(api)
 
 	// MCP routes (if MCP server is configured)
-	if s.mcpServer != nil {
+	if s.cfg.ErrandAttempt != nil {
+		s.registerErrandReportRoute()
+	} else if s.mcpServer != nil {
 		nativeRoutes := gin.IRouter(s.router)
 		if s.cfg.NativeMCPRoutePrefix != "" {
 			nativeRoutes = s.router.Group(s.cfg.NativeMCPRoutePrefix)

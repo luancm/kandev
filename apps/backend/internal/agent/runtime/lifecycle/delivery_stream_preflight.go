@@ -31,6 +31,9 @@ func (e *AgentExecution) deliveryStreamFailureSnapshot() error {
 }
 
 func (sm *StreamManager) initialDeliveryReplayCursor(ctx context.Context, execution *AgentExecution, delivery AgentDeliveryRepository, client *agentctl.Client, streamID string) (uint64, error) {
+	if execution.Owner.Kind == ExecutionOwnerErrand {
+		return sm.errandReplayCursor(ctx, execution, client, streamID)
+	}
 	after, err := sm.deliveryReplayCursor(ctx, delivery, streamID)
 	if err != nil || delivery == nil || execution.DeliveryIncarnationID == "" || execution.DeliveryHarnessGeneration == 0 {
 		return after, err

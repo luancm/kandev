@@ -1587,8 +1587,13 @@ func (m *Manager) launchBuildExecutorRequest(ctx context.Context, executionID st
 	// sharing one task environment must have separate files. A session remains
 	// the stable owner across agentctl replacement; the environment fallback is
 	// only for callers that do not provide a session identity.
+	var errandAttempt *agentctltypes.ErrandAttempt
 	journalOwnerID := reqWithWorktree.SessionID
-	if journalOwnerID == "" {
+	if reqWithWorktree.Owner.Kind == ExecutionOwnerErrand {
+		owner := reqWithWorktree.Owner
+		errandAttempt = &agentctltypes.ErrandAttempt{ErrandID: owner.ErrandID, AttemptID: owner.AttemptID, AllocationToken: owner.AllocationToken, SubmissionID: reqWithWorktree.InitialDeliverySubmissionID}
+		journalOwnerID = launchInventorySessionID(reqWithWorktree)
+	} else if journalOwnerID == "" {
 		journalOwnerID = reqWithWorktree.TaskEnvironmentID
 	}
 
@@ -1639,6 +1644,7 @@ func (m *Manager) launchBuildExecutorRequest(ctx context.Context, executionID st
 		launchWrapper = m.profileLaunchWrapper(profileInfo, agentConfig.ID())
 	}
 	execReq := &ExecutorCreateRequest{
+		ErrandAttempt:                    errandAttempt,
 		InstanceID:                       executionID,
 		IsPassthrough:                    reqWithWorktree.IsPassthrough,
 		CausingRunID:                     reqWithWorktree.CausingRunID,
@@ -2071,6 +2077,9 @@ func (m *Manager) publishExecutionPrepareCompleted(execution *AgentExecution, re
 func (m *Manager) Launch(ctx context.Context, req *LaunchRequest) (*AgentExecution, error) {
 	if req == nil {
 		return nil, errors.New("launch request is required")
+	}
+	if req.Owner.Kind == ExecutionOwnerErrand {
+		return m.launchErrand(ctx, req)
 	}
 	if req.McpProfile != nil && req.McpProfile.BuiltinPackages != nil {
 		if err := m.validateBuiltinOwner(ctx, req.TaskID, req.SessionID, req.WorkspaceID, req.McpProfile); err != nil {
@@ -2632,6 +2641,13 @@ func (m *Manager) launchInternal(ctx context.Context, req *LaunchRequest) (*Agen
 }
 
 func (m *Manager) admitExecutionOwner(ctx context.Context, req *LaunchRequest) error {
+	if req != nil && req.Owner.Kind == ExecutionOwnerErrand {
+		a, ok := req.OwnerAdmission.(*errandAdmission)
+		if !ok || a == nil || m.streamManager.errandFrames == nil || a.store != m.streamManager.errandFrames {
+			return errWriterContainment
+		}
+		return a.AdmitExecution(ctx, req.Owner)
+	}
 	if req == nil || req.Owner.Kind != ExecutionOwnerRun {
 		return nil
 	}
@@ -2648,6 +2664,9 @@ func (m *Manager) admitExecutionOwner(ctx context.Context, req *LaunchRequest) e
 func executionOwnerKind(execution *AgentExecution) ExecutionOwnerKind {
 	if execution == nil {
 		return ""
+	}
+	if execution.Owner.Kind == ExecutionOwnerErrand {
+		return ExecutionOwnerErrand
 	}
 	if execution.RunID != "" || execution.RunSessionID != "" {
 		return ExecutionOwnerRun
@@ -2884,7 +2903,10 @@ func (m *Manager) registerAndPublishExecution(
 				AgentProfileID: execution.OfficeAgentProfileID,
 			},
 		}
-		if ownerReq.Owner.Kind == ExecutionOwnerRun {
+		if execution.Owner.Kind == ExecutionOwnerErrand {
+			ownerReq.Owner = execution.Owner
+		}
+		if ownerReq.Owner.Kind == ExecutionOwnerRun || ownerReq.Owner.Kind == ExecutionOwnerErrand {
 			if err := m.admitExecutionOwner(ctx, ownerReq); err != nil {
 				m.rollbackLaunchExecution(ctx, rt, execInstance, execution, "owner admission failed")
 				return err

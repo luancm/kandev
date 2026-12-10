@@ -37,6 +37,8 @@ type processManager interface {
 // Instance represents a single agent instance running as a subprocess.
 // Each instance has its own process manager, HTTP server, and configuration.
 type Instance struct {
+	writerToken   string
+	writerAttempt string
 	// ID is the unique identifier for this instance
 	ID string
 
@@ -154,6 +156,8 @@ type McpServerConfig struct {
 
 // CreateRequest contains the parameters for creating a new agent instance.
 type CreateRequest struct {
+	WriterAllocationToken string                       `json:"writer_allocation_token,omitempty"`
+	ErrandAttempt         *agentctltypes.ErrandAttempt `json:"errand_attempt,omitempty"`
 	// ID is an optional identifier for the instance. If empty, one will be generated.
 	ID string `json:"id,omitempty"`
 

@@ -252,7 +252,7 @@ func validateRecoveredReplayStream(
 	streamID string,
 	target uint64,
 ) error {
-	if stream.StreamID != streamID || stream.SessionID != execution.SessionID ||
+	if stream.StreamID != streamID || stream.SessionID != deliveryJournalSessionID(execution) ||
 		stream.IncarnationID != execution.DeliveryIncarnationID ||
 		stream.HarnessGeneration != execution.DeliveryHarnessGeneration ||
 		stream.HighWater < target {

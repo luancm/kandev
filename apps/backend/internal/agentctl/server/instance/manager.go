@@ -156,6 +156,9 @@ func (m *Manager) CreateInstance(ctx context.Context, req *CreateRequest) (*Crea
 	if req == nil {
 		return nil, errors.New("create instance request is required")
 	}
+	if err := validateWriterCreate(req); err != nil {
+		return nil, err
+	}
 	protocol := req.Protocol
 	if protocol == "" {
 		protocol = string(m.config.Defaults.Protocol)
@@ -351,6 +354,7 @@ func (m *Manager) startInstance(ctx context.Context, admission *createAdmission,
 
 	// Create instance up-front so the activity middleware can reference it.
 	inst := &Instance{
+		writerToken:        instanceCfg.WriterAllocationToken,
 		ID:                 id,
 		ScopedMCPRoutes:    instanceCfg.ScopedMCPRoutes,
 		ScopedInstanceAuth: instanceCfg.ScopedInstanceAuth,
@@ -365,6 +369,9 @@ func (m *Manager) startInstance(ctx context.Context, admission *createAdmission,
 		TaskID:             req.TaskID,
 		manager:            procMgr,
 		listenerDone:       make(chan struct{}),
+	}
+	if instanceCfg.ErrandAttempt != nil {
+		inst.writerAttempt = instanceCfg.ErrandAttempt.AttemptID
 	}
 	inst.MarkActivity()
 
@@ -395,6 +402,8 @@ func (m *Manager) buildInstanceOverrides(id string, req *CreateRequest, agentCmd
 	autoStart := req.AutoStart
 	return &config.InstanceOverrides{
 		InstanceID:                   id,
+		ErrandAttempt:                req.ErrandAttempt,
+		WriterAllocationToken:        req.WriterAllocationToken,
 		ScopedMCPRoutes:              req.ScopedMCPRoutes,
 		ScopedInstanceAuth:           req.ScopedInstanceAuth,
 		Protocol:                     agent.Protocol(req.Protocol),
@@ -697,6 +706,10 @@ func (m *Manager) stopInstance(ctx context.Context, id string, inst *Instance) e
 		m.mu.Unlock()
 		return fmt.Errorf("instance %s not found", id)
 	}
+	if inst.portReleased && inst.writerToken != "" {
+		m.mu.Unlock()
+		return nil
+	}
 	inst.setStatus("stopping")
 	m.mu.Unlock()
 
@@ -735,8 +748,10 @@ func (m *Manager) stopInstance(ctx context.Context, id string, inst *Instance) e
 		m.portAlloc.Release(inst.lease)
 		inst.portReleased = true
 	}
-	if stopErr == nil {
+	if inst.writerToken == "" {
 		delete(m.instances, id)
+	} else {
+		inst.setStatus("stopped")
 	}
 	m.mu.Unlock()
 

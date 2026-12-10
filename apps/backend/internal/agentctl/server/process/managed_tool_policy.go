@@ -14,6 +14,16 @@ const managedMCPHTTPTransport = "http"
 // MCPServersForSession constrains managed conversations to the local Kandev
 // broker. Caller-supplied MCP servers are never forwarded for these turns.
 func (m *Manager) MCPServersForSession(requested []types.McpServer) ([]types.McpServer, error) {
+	if m != nil && m.cfg != nil && m.cfg.ErrandAttempt != nil {
+		server, err := m.cfg.ErrandReportServer()
+		if err != nil {
+			return nil, err
+		}
+		return []types.McpServer{server}, nil
+	}
+	if m != nil && m.cfg != nil && m.cfg.WriterAllocationToken != "" {
+		return nil, nil
+	}
 	if m == nil || m.cfg == nil || m.cfg.McpProfile == nil {
 		return append([]types.McpServer(nil), requested...), nil
 	}
@@ -63,7 +73,7 @@ func (m *Manager) canonicalManagedMCPServers() []types.McpServer {
 }
 
 func (m *Manager) adapterMCPServers() ([]adapter.McpServerConfig, error) {
-	if !m.RequiresManagedToolPolicy() {
+	if m.cfg.WriterAllocationToken == "" && m.cfg.ErrandAttempt == nil && !m.RequiresManagedToolPolicy() {
 		servers := make([]adapter.McpServerConfig, len(m.cfg.McpServers))
 		for i, server := range m.cfg.McpServers {
 			servers[i] = adapter.McpServerConfig{
@@ -81,13 +91,13 @@ func (m *Manager) adapterMCPServers() ([]adapter.McpServerConfig, error) {
 	}
 	out := make([]adapter.McpServerConfig, len(servers))
 	for i, server := range servers {
-		out[i] = adapter.McpServerConfig{Name: server.Name, URL: server.URL, Type: server.Type}
+		out[i] = adapter.McpServerConfig{Name: server.Name, URL: server.URL, Type: server.Type, Headers: server.Headers}
 	}
 	return out, nil
 }
 
 func (m *Manager) adapterAutoApprove() bool {
-	return m.cfg.AutoApprovePermissions && !m.RequiresManagedToolPolicy()
+	return m.cfg.AutoApprovePermissions && m.cfg.WriterAllocationToken == "" && m.cfg.ErrandAttempt == nil && !m.RequiresManagedToolPolicy()
 }
 
 func (m *Manager) RequiresManagedToolPolicy() bool {

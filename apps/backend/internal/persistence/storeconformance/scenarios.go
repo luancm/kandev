@@ -48,7 +48,8 @@ type apiAction struct {
 }
 
 type ownerBehavior struct {
-	actions []apiAction
+	lifecycle func() testconformance.Scenarios
+	actions   []apiAction
 }
 
 type storeFactory func(testconformance.ScenarioContext) (any, error)
@@ -78,6 +79,9 @@ func behaviorScenarios(descriptor requiredstores.Descriptor) testconformance.Sce
 	behavior, ok := ownerBehaviors[descriptor.ID]
 	if !ok {
 		panic(fmt.Sprintf("no real behavior adapter for %q", descriptor.ID))
+	}
+	if behavior.lifecycle != nil {
+		return behavior.lifecycle()
 	}
 	scenarios := testconformance.Scenarios{CRUD: ownerCRUDScenario(descriptor, behavior)}
 	for _, capability := range descriptor.Capabilities {

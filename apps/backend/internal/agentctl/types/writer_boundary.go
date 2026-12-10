@@ -1,0 +1,24 @@
+package types
+
+// WriterBoundary identifies a manager-held Linux service and retained slice.
+type WriterBoundary struct {
+	Manager, Boot, SliceInvocation, ServiceInvocation string
+	Device, DirectoryInode, EventsInode               uint64
+}
+
+func (b WriterBoundary) Valid() bool {
+	return b.Manager != "" && b.Boot != "" && b.SliceInvocation != "" && b.ServiceInvocation != "" && b.Device != 0 && b.DirectoryInode != 0 && b.EventsInode != 0
+}
+
+const WriterAllocationHeader = "X-Kandev-Writer-Allocation"
+
+type WriterStatus struct {
+	ExecutionID     string         `json:"execution_id"`
+	AllocationToken string         `json:"allocation_token"`
+	AttemptID       string         `json:"attempt_id,omitempty"`
+	PlacementClosed bool           `json:"placement_closed"`
+	StartsDrained   bool           `json:"starts_drained"`
+	Empty           bool           `json:"empty"`
+	Boundary        WriterBoundary `json:"boundary"`
+	Stopped         bool           `json:"stopped"`
+}

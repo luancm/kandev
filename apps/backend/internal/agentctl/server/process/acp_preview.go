@@ -14,7 +14,7 @@ import (
 )
 
 func (m *Manager) requestedACPProtocolVersion() uint16 {
-	if m.cfg.PreferACPV2 && m.cfg.Protocol == agent.ProtocolACP &&
+	if m.cfg.WriterAllocationToken == "" && m.cfg.ErrandAttempt == nil && m.cfg.PreferACPV2 && m.cfg.Protocol == agent.ProtocolACP &&
 		m.cfg.ProviderGatewayAuth == nil && m.cfg.AuthPolicy == nil {
 		return 2
 	}

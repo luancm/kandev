@@ -3439,6 +3439,9 @@ func (s *Service) gatherTaskDeletionInventory(ctx context.Context, id string, tr
 }
 
 func (s *Service) prepareTaskDeletionResources(ctx, operationCtx context.Context, id string, taskEnv *models.TaskEnvironment, claim *managed.DeleteClaim) error {
+	if err := s.fenceErrandWriters(operationCtx, id); err != nil {
+		return err
+	}
 	if preserved, err := s.preserveTaskEnvironmentForManagedDeletion(operationCtx, id, taskEnv, claim); err != nil {
 		return err
 	} else if preserved {
@@ -3459,6 +3462,12 @@ func (s *Service) prepareTaskDeletionResources(ctx, operationCtx context.Context
 }
 
 func (s *Service) commitTaskDeletion(ctx context.Context, id string, deleteFromDB func(context.Context, string) (bool, error), cleanupJob *models.TaskResourceCleanupJob, claim *managed.DeleteClaim) (bool, error) {
+	if err := s.fenceErrandWriters(ctx, id); err != nil {
+		if claim == nil {
+			s.resolveTaskResourceCleanupAfterMutationError(ctx, cleanupJob)
+		}
+		return false, err
+	}
 	deleted, err := deleteFromDB(ctx, id)
 	if err != nil {
 		if claim == nil {
@@ -4508,6 +4517,9 @@ func (s *Service) preserveTaskEnvironmentForActiveBorrower(ctx context.Context, 
 	ownerTransfer, ok := s.taskEnvironments.(taskEnvironmentOwnerTransferer)
 	if !ok {
 		return false, fmt.Errorf("task environment repository cannot transfer borrowed environment %s", env.ID)
+	}
+	if err := s.fenceErrandWriters(ctx, env.TaskID); err != nil {
+		return false, err
 	}
 	if err := ownerTransfer.TransferTaskEnvironmentOwnership(
 		ctx, env.ID, env.TaskID, env.OwnershipGeneration, borrowerTaskID,

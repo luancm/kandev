@@ -142,10 +142,42 @@ func (h *taskScopedMCPHandler) Dispatch(ctx context.Context, msg *ws.Message) (*
 	return h.dispatchBuiltinScoped(principalScoped, msg)
 }
 
+// An errand stream can only submit a candidate for its own live submission.
+type errandMCPHandler struct {
+	sm        *StreamManager
+	execution *AgentExecution
+	principal mcpscope.ErrandPrincipal
+}
+
+func (h *errandMCPHandler) Dispatch(ctx context.Context, msg *ws.Message) (*ws.Message, error) {
+	e := h.execution
+	p := h.principal
+	active := e.deliverySubmissionIDSnapshot()
+	ctx = mcpscope.WithErrandPrincipal(ctx, p)
+	_, bound := mcpscope.ErrandPrincipalFromContext(ctx)
+	if !bound || active != p.SubmissionID || msg.Action != ws.ActionMCPCompleteErrand || e.ID != p.ExecutionID || h.sm.isExecutionCurrent == nil || !h.sm.isExecutionCurrent(e) {
+		return ws.NewError(msg.ID, msg.Action, ws.ErrorCodeUnknownAction, "tool is not available in this execution", nil)
+	}
+	inner, _, _ := h.sm.mcpDispatchState()
+	if inner == nil {
+		return nil, errMCPHandlerUnavailable
+	}
+	return inner.Dispatch(ctx, msg)
+}
+
 // mcpHandlerFor returns the MCP handler for one execution's stream. The
 // backend-owned execution identity is always attached; user identity is also
 // attached when per-user scoping has been wired.
 func (sm *StreamManager) mcpHandlerFor(execution *AgentExecution) agentctl.MCPHandler {
+	if owner := execution.Owner; owner.Kind == ExecutionOwnerErrand {
+		first, _ := execution.metadataValue(initialDeliverySubmissionIDMetadataKey)
+		submission, _ := first.(string)
+		return &errandMCPHandler{sm: sm, execution: execution, principal: mcpscope.ErrandPrincipal{
+			ErrandID: owner.ErrandID, AttemptID: owner.AttemptID, AllocationToken: owner.AllocationToken,
+			ExecutionID: execution.ID, SubmissionID: submission,
+		}}
+	}
+
 	var managedToolPolicy *mcpprofile.ManagedToolPolicy
 	managedToolPolicyRequired := false
 	if value, present := execution.metadataValue(mcpprofile.ManagedToolPolicyMetadataKey); present {

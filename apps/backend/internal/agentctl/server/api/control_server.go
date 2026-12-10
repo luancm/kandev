@@ -140,6 +140,7 @@ func (m *ControlServer) setupRoutes() {
 
 	// Instance management API - same endpoints regardless of mode
 	api := m.router.Group("/api/v1")
+	api.POST("/writers/qualify", m.qualifyWriter)
 	api.POST("/instances", m.handleCreateInstance)
 	api.GET("/instances", m.handleListInstances)
 	api.POST("/delivery/retained", m.handleRetainedDelivery)
@@ -147,6 +148,7 @@ func (m *ControlServer) setupRoutes() {
 	api.POST("/delivery/retained/submission", m.handleRetainedReconstructionSubmission)
 	api.GET("/instances/:id", m.handleGetInstance)
 	api.DELETE("/instances/:id", m.handleDeleteInstance)
+	api.POST("/instances/:id/writer/:operation", m.handleWriter)
 	api.GET("/instances/:id/turn-outcome", m.handleGetTurnOutcome)
 	api.POST("/instances/:id/turn-outcome/ack", m.handleAckTurnOutcome)
 	api.GET("/debug/subprocess-admission", m.handleSubprocessAdmission)
@@ -230,7 +232,7 @@ func (m *ControlServer) handleCreateInstance(c *gin.Context) {
 		return
 	}
 
-	if req.ScopedInstanceAuth && !c.GetBool(controlAuthorizationConsumedContextKey) {
+	if (req.ScopedInstanceAuth || req.ErrandAttempt != nil || req.WriterAllocationToken != "") && !c.GetBool(controlAuthorizationConsumedContextKey) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "authenticated control is required for scoped instance authentication"})
 		return
 	}
@@ -286,10 +288,16 @@ func (m *ControlServer) handleDeleteInstance(c *gin.Context) {
 	id := c.Param("id")
 
 	// First check if instance exists
-	if _, found := m.instMgr.GetInstance(id); !found {
+	inst, found := m.instMgr.GetInstance(id)
+	if !found {
 		c.JSON(http.StatusNotFound, gin.H{
 			"error": "instance not found",
 		})
+		return
+	}
+
+	if inst.HasProtectedWriter() {
+		c.AbortWithStatus(http.StatusConflict)
 		return
 	}
 
