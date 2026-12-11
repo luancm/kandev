@@ -5,6 +5,8 @@ import (
 	"errors"
 
 	"github.com/jmoiron/sqlx"
+
+	"github.com/kandev/kandev/internal/orchestrator/messagequeue"
 )
 
 const unreleasedAttempt = `a.attached_environment IS NOT NULL OR (a.phase='settled' AND a.boundary<>'')`
@@ -64,9 +66,8 @@ const deletableErrands = `SELECT e.id FROM errand_attempts a JOIN errands e ON e
  AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id=e.task_id)`
 
 const retiredOrAcceptedReturn = `(o.state='unavailable' OR (o.state='queued' AND EXISTS (
- SELECT 1 FROM managed_input_receipts r WHERE r.input_id=o.receipt_id AND r.task_id=e.task_id
- AND r.session_id=e.session_id AND r.session_incarnation_id=e.incarnation_id AND r.payload_digest=o.digest AND r.origin='errand'
- AND (r.state='cancelled' OR (r.turn_id<>'' AND r.execution_id<>'')))))`
+ SELECT 1 FROM managed_input_receipts r WHERE ` + messagequeue.ErrandReceiptIdentity + `
+ AND (r.state='cancelled' OR ` + messagequeue.ErrandWakeAccepted + `))))`
 
 func (s *Store) pruneDeletedTaskErrands(ctx context.Context, task string) error {
 	writer := s.pool.Writer()

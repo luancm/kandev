@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/kandev/kandev/internal/agentctl/types/streams"
 	"github.com/kandev/kandev/internal/auth/authn"
 	"github.com/kandev/kandev/internal/db"
 	"github.com/kandev/kandev/internal/errands"
@@ -123,11 +124,22 @@ func TestErrandPaging(t *testing.T) {
 		router.ServeHTTP(resp, req)
 		return resp
 	}
-	const insert = "INSERT INTO errand_events(attempt_id,stream_id,sequence,frame) VALUES (?,?,?,?)"
-	h.db.MustExec(insert, attempt.ID, attempt.StreamID, 1, `{"type":"mcp_attachment","text":"private launch envelope"}`)
-	h.db.MustExec(insert, attempt.ID, attempt.StreamID, 2, `{"type":"message_chunk","text":"first observation"}`)
-	h.db.MustExec(insert, attempt.ID, attempt.StreamID, 3, `{"type":"tool_update","tool_title":"Read retry.log","tool_call_contents":[{"type":"content","content":{"type":"text","text":"retry exhausted"}}]}`)
-	h.db.MustExec(insert, attempt.ID, attempt.StreamID, 4, `{"type":"permission_request","permission_title":"Read retry.log","action_type":"file_read"}`)
+	ctx := t.Context()
+	require.NoError(t, store.BeginAllocation(ctx, attempt))
+	require.NoError(t, store.Bind(ctx, attempt, errands.Boundary{Manager: "fixture", Boot: "boot", SliceInvocation: "slice", ServiceInvocation: "service", Device: 1, DirectoryInode: 2, EventsInode: 3}))
+	require.NoError(t, store.Start(ctx, attempt))
+	appendFrame := func(sequence uint64, event streams.AgentEvent) {
+		event.DeliveryStreamID = attempt.StreamID
+		event.DeliverySubmissionID = attempt.SubmissionID
+		event.DeliverySequence = sequence
+		require.NoError(t, store.RecordFrame(ctx, attempt, event))
+	}
+	appendFrame(1, streams.AgentEvent{Type: streams.EventTypeMCPAttachment, Text: "private launch envelope"})
+	appendFrame(2, streams.AgentEvent{Type: streams.EventTypeMessageChunk, Text: "first observation"})
+	appendFrame(3, streams.AgentEvent{Type: streams.EventTypeToolUpdate, ToolTitle: "Read retry.log", ToolCallContents: []streams.ToolCallContentItem{
+		{Type: "content", Content: &streams.ContentBlock{Type: "text", Text: "retry exhausted"}},
+	}})
+	appendFrame(4, streams.AgentEvent{Type: streams.EventTypePermissionRequest, PermissionTitle: "Read retry.log", ActionType: "file_read"})
 	first := request("limit=1")
 	require.Equal(t, http.StatusOK, first.Code, first.Body.String())
 	require.Equal(t, "no-store", first.Header().Get("Cache-Control"))
@@ -155,10 +167,8 @@ func TestErrandPaging(t *testing.T) {
 	require.Empty(t, page.Next)
 	require.Equal(t, http.StatusBadRequest, request("after=invalid").Code)
 
-	longText := strings.Repeat("<aλ", 10000)
-	body, err := json.Marshal(map[string]string{"type": "message_chunk", "text": longText})
-	require.NoError(t, err)
-	h.db.MustExec(insert, attempt.ID, attempt.StreamID, 5, string(body))
+	longText := strings.Repeat("<aλ\x00\u2028", 10000)
+	appendFrame(5, streams.AgentEvent{Type: streams.EventTypeMessageChunk, Text: longText})
 	readLargeErrandFrame(t, request, longText)
 }
 

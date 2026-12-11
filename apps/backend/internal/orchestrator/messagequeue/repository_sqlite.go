@@ -2135,6 +2135,9 @@ func DeleteSessionInTransaction(ctx context.Context, tx *sqlx.Tx, db *sqlx.DB, i
 	if incarnationID != identity.SessionIncarnationID {
 		return ErrSessionIdentityMismatch
 	}
+	if err := reconcilePurgedErrandWakes(ctx, tx, identity); err != nil {
+		return err
+	}
 	if _, err := PurgeSessionInTransaction(ctx, tx, db, identity.SessionID); err != nil {
 		return fmt.Errorf("delete queue session state: %w", err)
 	}
@@ -2209,6 +2212,9 @@ func PurgeTaskInTransaction(ctx context.Context, tx *sqlx.Tx, db *sqlx.DB, taskI
 		}
 	}
 	if err := deleteEditLeasesForSessionIDsTx(ctx, tx, db, ordered); err != nil {
+		return 0, err
+	}
+	if err := reconcilePurgedErrandWakes(ctx, tx, QueueSessionIdentity{TaskID: taskID}); err != nil {
 		return 0, err
 	}
 	result, err := tx.ExecContext(ctx, db.Rebind(`DELETE FROM queued_messages WHERE task_id = ?`), taskID)

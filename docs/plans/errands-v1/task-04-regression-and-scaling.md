@@ -1,7 +1,7 @@
 ---
 id: "04-regression-and-scaling"
 title: "Verify upgrades, ordinary paths and bounded history"
-status: pending
+status: blocked
 wave: 5
 depends_on:
   - "02-recovery-and-return"
@@ -60,7 +60,7 @@ Collect the baseline and candidate measurements with feature-local Go fixtures a
 (cd apps/backend && go run -trimpath ./cmd/sqlguard ./internal)
 (cd apps/backend && go test -trimpath -race ./internal/persistence/storeconformance -count=1)
 (cd apps/backend && KANDEV_TEST_POSTGRES_DSN="${KANDEV_TEST_POSTGRES_DSN:?set an isolated PostgreSQL test DSN}" go test -trimpath -race ./internal/errands/... ./internal/persistence/storeconformance -count=1)
-(cd apps/backend && go test -trimpath ./internal/backendapp -run '^TestErrandBoundedReads$' -bench '^BenchmarkErrandHistory$' -benchtime=3x -count=1)
+(cd apps/backend && KANDEV_TEST_POSTGRES_DSN="${KANDEV_TEST_POSTGRES_DSN:?set an isolated PostgreSQL test DSN}" go test -trimpath ./internal/errands -run '^TestErrand(BoundedReads|SparseOutputAdvancesWithinPageLimit|MixedOutputAdvancesWithinPageLimit|AgentOutputByteCap)$' -bench '^BenchmarkErrandHistory$' -benchtime=3x -count=1)
 (cd apps/web && pnpm e2e:run --project chromium tests/chat/errands.spec.ts tests/session/transient-retry.spec.ts tests/session/resilient-output-delivery.spec.ts)
 (cd apps/web && pnpm e2e:run --no-build --project mobile-chrome tests/chat/mobile-errands.spec.ts tests/session/mobile-transient-retry.spec.ts tests/session/mobile-resilient-output-delivery.spec.ts)
 python3 scripts/list-docs.py validate
@@ -97,4 +97,74 @@ Bounded browser loading can conceal a full server history read. A shared result 
 
 ## Results
 
-Pending. Add measured fixture rows and command results here, preserving enough context to reproduce them. When every work order and paired AC passes, promote the requirement to active, design to current and plan to implemented in one reconciliation; do not do so while feasibility, provider support, migration or benchmark evidence is missing.
+Work branch `feature/verify-errands-upgra-gv4` fast-forwarded to the accepted integration `45ccac2e25bd08fd0a49a32e474f2b4dd3329d28`. Fetched canonical `upstream/main` at `ba954d7853906ad8e395da93dc39542da7e4063d`. The current integration has `1c95f0d8871a964ac44a1b148577cbb1c6cfc0a4` as its merge base with both. Compare to the merge base for an equivalent source baseline. No CI merge-base observation is available.
+
+The populated upgrade fixture reopens each store twice. Both stores retain the unfinished worker frame, pending return identity, and ordinary sibling prompt. The projection restores one anchor per Errand and the task count. The cleanup fence rejects reclaim while writer stop is unverified. A failure in a later display backfill batch rolls back both added columns. A retry preserves exact tool text, including NUL and non-ASCII text, and resumes an existing byte-offset cursor across both stores.
+
+The keyed task-output measurements used a fixed active attempt with 10,000 frames and separately seeded completed Errands. At completed counts 0, 1,000, and 10,000, the 50-row response was 4,145 bytes and the 200-row response was 16,398 bytes on both stores. The oversized escaped fixture produced three chunks and 55,588 response bytes at both limits, with a cursor into the same frame. Visible parent summary batches held 1, 20, and 20 records and used 120, 1,840, and 1,840 bytes. SQLite used the attempt/stream/sequence primary-key range search. PostgreSQL used the same key with 51 and 201 actual SQL rows at limits 50 and 200, respectively, including lookahead. The browser requests 20 output items in ordinary use. The browser measurement fixture requests 50 and 200 through the same endpoint and renders that response using the existing detail surface.
+
+The equivalent SQLite and PostgreSQL ordinary fixtures on matched main and the candidate used two queries and 1,018 serialized bytes for session tabs, two queries and 1,687 bytes for session-summary observations, and one query and 351 bytes for the task detail DTO. Payload hashes, SQLite query plans, and PostgreSQL scan nodes and actual row counts matched after pinning the task timestamps at fixture setup. A SQLite boot comparison through the actual task boot graph used 73 statements and serialized 7,145 bytes on each ref. Payloads matched after normalizing only fixture-generated workspace and summary metadata.
+
+SQLite scan-status replayed the production keyset statement with the SQLite 3.51.1 amalgamation and measured 51 and 201 index visits. PostgreSQL EXPLAIN ANALYZE measured the same key counts. The lookahead carries only a key. At those limits, exact-key payload reads return 50 and 200 rows with 1,050 and 4,200 display bytes respectively, with no transfer of canonical frame data. The Chromium fixture used tool rows and hydrated one record per returned item. It hydrated 1 parent summary at zero completed Errands and up to 11 at nonzero sizes, within the 20-entry visible batch.
+
+**Originating-agent output regression.** An eligible 70 KiB worker frame originally produced a 72,280-byte page at limit 50 on both stores. The revised read takes one bounded keyset page of sequence keys and fetches exact-attempt UTF-8 bytes within the response budget. The focused two-store test reconstructs escaped multibyte output byte-for-byte across continuation cursors. Original failing evidence remains under `../evidence/wo04/cap-*`.
+
+**Task-detail output regression.** The previous query transferred a selected 90,034-byte frame before rendering. The fixed path pages the persisted display bytes under separate source and encoded response budgets. At either page limit, its first response is 55,588 bytes. Source probes on both stores observed four point reads of 8,193 bytes, totaling 32,772 display bytes, including the slice deferred by the response budget. Sparse control frames transfer zero display bytes and still advance the cursor. The exact SQL, executed probes, and original failure are under `../evidence/wo04/*display-source*` and `../evidence/wo04/sqlite-scanstatus-and-source.log`.
+
+**Deleted-origin retention regression.** A cancelled attempt originally retained one output row after confirmed stop, task-row deletion and return retirement. The focused two-store test now prunes that row and its Errand-owned attempt and return rows. Archive retains history, an uncertain wake keeps its evidence, and a stopped worker awaiting release still blocks destructive cleanup. No deleted-origin provider wake was issued. The original fixture and failure remain under `../evidence/wo04/retention-*`.
+
+The original host build and its isolated retry both terminated with exit 143 in `build-e2e-send-now-fixture`. The parent confirmed scope OOMs, took the bounded fixture retry, and routed the two persistence regressions back to this work order. The candidate `79bd3d75160e10f824855eda174691133969fce8` built successfully with the Send Now compiler flags passed directly to Go. The unchanged artifacts passed strict Chromium 23/23 and mobile Chrome 9/9, covering Errands and ordinary Send Now, transient retry, and durable output delivery. SQL guard passed. Exact commands, build digests and raw logs are under `../evidence/wo04/` relative to the checkout.
+
+The live Codex ACP 2.12.1 qualification used bundled Codex CLI 0.172.0 with `gpt-6.1-sol` over ACP stdio on Linux 7.0.12-1-pve x86_64 with cgroup v2. It passed in 273.75 seconds. Worker/parent/sibling files measured 152/120/332 bytes at confirmed stop and 152/136/348 two seconds later. The assigned edit, unrelated dirty bytes, and exact-origin report and admission IDs survived the backend restart. The independent fixture for unavailable placement refused the errand with zero instance starts and still admitted an ordinary task session. See `../evidence/wo04/provider-final.log`.
+
+The full two-store Errand suite passed in 94.243 seconds and store conformance passed in 212.232 seconds, including the previous-stable fixture and required store catalog. Shared delivery retention sources are outside this diff. See `../evidence/wo04/conformance-dual.log`.
+
+### Final integrated rerun
+
+Production source `1958f315a9622cc4f9b398e57a579392cb97fe6e` passed strict Chromium 23/23 and mobile Chrome 9/9 with the same backend artifacts and Vite bundle. Both projects passed ordinary Send Now, transient retry, and resilient delivery. The Errand and HTTP race checks passed in 99.114 and 3.083 seconds. The two-store conformance and previous-stable checks passed in 200.599 seconds. The adjacent SQLite repository race retry passed in 828.914 seconds with a 20-minute limit.
+
+The pinned Codex ACP 2.12.1 and Codex CLI 0.172.0 with `gpt-6.1-sol` passed in 274.14 seconds on the same Linux host. Worker, parent, and sibling files measured 142, 120, and 288 bytes at confirmed stop and 142, 136, and 304 bytes two seconds later. The same canonical message and admission IDs remained after restart, and the placement-refusal control passed.
+
+The table uses SQLite 3.51.1, PostgreSQL 16.16, and local Chromium. The SQL key counts include lookahead and the payload rows are separate point reads. Browser hydration measures resource `responseEnd` to the render mark. Timings are diagnostic. The SQLite benchmark exercised the same limits and all three populations. The full command and artifact receipt is in `../evidence/wo04/handoff.md`.
+
+| Completed | Limit | SQL keys / payload rows | SQL display bytes | Go response bytes | Browser response bytes | Browser rendered rows / text bytes | SQLite / PostgreSQL server time | Browser hydration |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| 0 | 50 | 51 / 50 | 1,050 | 4,145 | 4,045 | 50 / 1,050 | 1.15 ms / 3.24 ms | 5.4 ms |
+| 0 | 200 | 201 / 200 | 4,200 | 16,398 | 15,998 | 200 / 4,200 | 4.65 ms / 8.25 ms | 3.3 ms |
+| 1,000 | 50 | 51 / 50 | 1,050 | 4,145 | 4,045 | 50 / 1,050 | 1.02 ms / 3.18 ms | 2.1 ms |
+| 1,000 | 200 | 201 / 200 | 4,200 | 16,398 | 15,998 | 200 / 4,200 | 3.31 ms / 8.67 ms | 8.1 ms |
+| 10,000 | 50 | 51 / 50 | 1,050 | 4,145 | 4,045 | 50 / 1,050 | 1.28 ms / 3.40 ms | 1.8 ms |
+| 10,000 | 200 | 201 / 200 | 4,200 | 16,398 | 15,998 | 200 / 4,200 | 3.35 ms / 8.41 ms | 2.6 ms |
+
+### Review disposition
+
+The fresh review used `15438ab6f86d7f6972f2e3c1c3247e50198855c3` and the same pinned upstream comparison. The mixed two-record page fixture interleaves visible escaped text and oversized control frames. Both stores returned 3, 3, and 2 sequence keys including lookahead, and each page displayed one item. The cursors advanced to the next visible item and exhausted the stream. Serialized pages used 182, 182, and 90 bytes in each store.
+
+At that revision, the database-source and deletion gates were open. SQLite 3.51.1 returned an 8,193-byte slice but allocated 40,012 bytes for a 40,000-byte source and 1,000,012 bytes for a 1,000,000-byte source. The earlier SQL measurements establish the bytes transferred to Go. The review probe measures the additional engine-side materialization.
+
+The two-store deletion probe admitted an Errand report and deleted the task before dispatch. The FIFO row disappeared, the managed receipt stayed accepted, and one Errand remained after restart and the cleanup fence. The cleanup predicate also omitted exact terminal delivery evidence already recognized by wake reconciliation. The once-per-second worker poll scanned retained attempts and took 16, 10,017, and 100,017 SQLite VM steps at 0, 1,000, and 10,000 completed Errands with no pending work.
+
+The accepted Linux ADR's current eligibility wording matches the final single-profile admission and placement-refusal results. Reproduction commands and logs for the three findings are in `../evidence/wo04/handoff.md`. The parent owns routing and integration.
+
+### Integrated correction review
+
+The clean runtime revision `e24c68efc2e7d19ce4d41496f6efd5f5f2d83f39` closes the three findings above. Review used the same fetched upstream pin `ba954d7853906ad8e395da93dc39542da7e4063d` and actual comparison merge base `1c95f0d8871a964ac44a1b148577cbb1c6cfc0a4`. No PR merge base is available.
+
+- SQLite 3.51.1 allocated at most 8,204 bytes per allocation for a stored display chunk from a 1,000,000-byte display. At each history size, the 50/200-row browser requests scan 51/201 sequence keys including lookahead, fetch 50/200 payload rows in the small-frame fixture, and transfer 1,050/4,200 text bytes. The PostgreSQL 16 key scan was index-only with zero heap fetches in the source probe. Lookahead transfers zero payload bytes. The mixed small page advances over non-displayable frames with 3/3/2 keys, one visible item per page and 182/182/90 serialized bytes.
+- On both stores, the upgrade restores two historical parent entries and `errand_count=2`, preserves the original ordinary session/prompt and unfinished worker and return, and replays without duplication. Direct task deletion, archive then deletion, and session then task deletion retire definitely unattempted returns, retain exact terminal acceptance, and preserve evidence for a wake with unconfirmed acceptance. Archive keeps history. SQLite's idle poll uses 39/43/43 VM steps at 0/1,000/10,000 attempts, and PostgreSQL uses the partial indexes at scale.
+- The production backend and dependent fixtures rebuilt. The unchanged agentctl and 6 GiB/two-Rayon-thread web build were reused. First boot and restart passed on both stores. Single-worker Chromium passed 23/23 and mobile Chrome passed 9/9 with the same artifacts, including ordinary Send Now, transient retry and resilient delivery. The browser received 4,045/15,998 bytes at limits 50/200 for all six scale cases, hydrated 50/200 rows, and rendered 1,050/4,200 text bytes. Hydration took 1.8–5.1 ms across the six cases. The visible parent summary batch held 1–11 records and used 121–1,380 bytes.
+- The ordinary repository comparison ran again on this runtime revision and the pinned merge base. Both stores matched at 2/2/1 statements and 1,018/1,687/351 serialized bytes for tabs, summary observations and task detail. The payload hashes and query plans also matched. The earlier full SQLite boot comparison recorded 73 statements and 7,145 bytes on each ref.
+- Codex ACP 2.12.1, CLI 0.172.0 and `gpt-6.1-sol` passed again in 283.61 seconds on the qualified Linux x86-64 host with cgroup v2. At stop and two seconds later, the worker stayed at 154 bytes while parent/sibling advanced from 128/314 to 144/330. The original report and admission IDs survived restart. A host without protected writer placement refused before allocation and still admitted an ordinary session. The accepted Linux ADR and public eligibility wording match those results.
+
+The cumulative review remains blocked. The separate originating-agent output query still materializes its canonical source frame within SQLite while it holds the writer. On vendored 3.51.1, reading 8,193 bytes from a 1,000,000-byte frame allocated 1,000,012 bytes. The task and agent pagination paths also issue individual payload reads per frame. The planned originating-session list tool and outcome counters are absent. These findings are routed to the parent for disposition. The Docker-dependent frozen PostgreSQL dump/restore check remains unavailable here. The native PostgreSQL upgrade, restart and MVCC checks passed.
+
+From the WO04 workspace at the verified runtime revision, the task-local reproduction commands are:
+
+```bash
+bash ../evidence/wo04/verify-scope bash ../evidence/wo04/run-reopen-store-gates
+bash ../evidence/wo04/verify-scope bash ../evidence/wo04/run-reopen-final-local
+WO04_REUSE_BUILT_ARTIFACTS=1 bash ../evidence/wo04/verify-scope bash ../evidence/wo04/run-reopen-artifacts
+bash ../evidence/wo04/verify-scope bash ../evidence/wo04/review-agent-frame-source
+```
+
+The scripts use the shared verification lock and an isolated resource cap. Logs, exact invoked commands and build digests are recorded in `../evidence/wo04/handoff.md`.

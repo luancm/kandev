@@ -156,7 +156,8 @@ Use additive errand-owned tables in the shared database, registered as a require
 | --- | --- |
 | `errands` | UUID, parent task/session/incarnation, request ID/fingerprint, brief, assigned paths, requested/logical/concrete profile, state/version, terminal intent/report/digest and timestamps. Unique origin retry key. |
 | `errand_attempts` | UUID, errand ID, attempt number, allocation token/phase, exact execution and runtime proof, environment owner/generation and inventory selection, submission/stream/runtime generation, replay/projected/ack cursors, cancellation and stop evidence. One active attempt per errand. |
-| `errand_events` | Attempt/stream/sequence primary key, normalized bounded output and retained raw-frame reference. Deduplicated effects. |
+| `errand_events` | Attempt/stream/sequence key and canonical frame. |
+| `errand_display_chunks` | Attempt/stream/sequence/byte-offset key, display kind, total display length, and at most 8 KiB of UTF-8 bytes per row. The chunks commit with the canonical event and follow its deletion lifetime. |
 | `errand_returns` | Unique errand/result version, host input and parent message IDs, immutable target/payload/digest, receipt, state, retry time and fenced delivery claim. |
 
 V1 does not retry an edit in a new attempt automatically. On restart, enumerate indexed active attempts and due returns only. Reattach authenticated retained execution if exact owner, process, submission and generation match; replay contiguously before processing terminal evidence. If continuation cannot be proved, stop/reconcile the predecessor and report interrupted failure after confirmation. Unknown runtime state remains stop unconfirmed; a missing row is not absence proof. Reconcile pending report candidates before constructing failure output.
@@ -173,7 +174,7 @@ Worker MCP authentication carries the typed owner and permitted tool profile. It
 
 ## Bounded reads
 
-Lists use `(parent_session_id, incarnation, created_at, id)` keyset pagination. Output uses `(attempt_id, stream_id, sequence)`; active-attempt and due-return queries have state/due-time indexes. Default page size is 50, maximum 200, maximum serialized page body 64 KiB, with a continuation cursor for the byte boundary. Oversized frames are stored as existing payload references and fetched in bounded chunks. Cursor decoding binds scope and attempt and rejects changed/foreign scopes.
+Lists use `(parent_session_id, incarnation, created_at, id)` and output uses `(attempt_id, stream_id, sequence)`. Active attempts and due returns use state/due-time indexes. Pages default to 50 records and cap at 200 records or 64 KiB. Output reads sequence keys with one lookahead, then bounded UTF-8 slices from the task display projection or canonical agent frame. A transactional schema migration backfills display bytes in key order in bounded batches. Cursors bind scope and attempt.
 
 Parent hydration resolves only visible `errand_ref` IDs in a bounded batch; it never joins full transcripts or all finished errands. Do not make task status, tabs, boot payload, or summary rebuilds call errand history. Keep a fixed-size page cache, evict on parent change/access loss, and reconcile owner revision on reconnect. Completed history is loaded explicitly. The performance gate records browser bytes/hydration and server rows materialized separately at 0, 1,000, and 10,000 completed errands.
 

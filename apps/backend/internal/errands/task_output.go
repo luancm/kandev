@@ -2,21 +2,21 @@ package errands
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/jmoiron/sqlx"
-
 	"github.com/kandev/kandev/internal/agentctl/types/streams"
 )
 
 const (
-	outputPageBytes  = 63 << 10 // Reserve space for the response envelope and cursor.
-	outputChunkBytes = 8 << 10
-	outputPageRows   = 200
+	outputPageBytes      = 63 << 10 // Reserve space for the response envelope and cursor.
+	outputChunkBytes     = 8 << 10
+	outputPageRows       = 200
+	outputSourceRowBytes = 40 // Sequence, size and the longest rendered event kind.
 )
 
 type OutputItem struct {
@@ -65,7 +65,7 @@ func (s *Store) ReadTaskOutput(ctx context.Context, scope TaskScope, id, after s
 	if limit < 1 || limit > outputPageRows {
 		return page, ErrConflict
 	}
-	tx, err := s.pool.Reader().BeginTxx(ctx, nil)
+	tx, err := s.pool.Reader().BeginTxx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return page, err
 	}
@@ -78,68 +78,57 @@ func (s *Store) ReadTaskOutput(ctx context.Context, scope TaskScope, id, after s
 	if err != nil {
 		return page, err
 	}
-	rows, err := tx.QueryxContext(ctx, tx.Rebind("SELECT sequence,frame FROM errand_events WHERE attempt_id=? AND stream_id=? AND sequence>=? ORDER BY sequence LIMIT ?"), r.ID, r.StreamID, cursor.Sequence, limit+1)
+	window, err := readOutputWindow(ctx, tx, displayOutputChunks, r.StreamID, cursor, limit)
 	if err != nil {
 		return page, err
 	}
-	defer func() { _ = rows.Close() }()
-	return buildTaskOutput(rows, cursor, limit)
+	return buildTaskOutput(window, cursor.Attempt, limit)
 }
 
-func buildTaskOutput(rows *sqlx.Rows, cursor outputCursor, limit int) (TaskOutput, error) {
+func buildTaskOutput(window outputWindow, attempt string, limit int) (TaskOutput, error) {
 	page := TaskOutput{Items: []OutputItem{}}
-	budget := outputPageBytes
-	for i := 0; rows.Next(); i++ {
-		var frame Frame
-		if err := rows.StructScan(&frame); err != nil {
-			return page, err
-		}
-		offset := 0
-		if frame.Sequence == cursor.Sequence {
-			offset = cursor.Offset
-		}
-		if i == limit {
-			page.Next = (outputCursor{cursor.Attempt, frame.Sequence, offset}).encode()
-			return page, nil
-		}
-		nextOffset, err := appendOutputFrame(&page, frame, offset, limit, &budget)
+	remaining := outputPageBytes
+	for _, frame := range window.frames {
+		offset, err := appendTaskFrame(&page, frame, limit, &remaining)
 		if err != nil {
 			return page, err
 		}
-		if nextOffset >= 0 {
-			page.Next = (outputCursor{cursor.Attempt, frame.Sequence, nextOffset}).encode()
+		if offset < frame.TotalBytes {
+			page.Next = (outputCursor{attempt, frame.Sequence, offset}).encode()
 			return page, nil
 		}
 	}
-	return page, rows.Err()
+	if window.next != 0 {
+		page.Next = (outputCursor{Attempt: attempt, Sequence: window.next}).encode()
+	}
+	return page, nil
 }
 
-func appendOutputFrame(page *TaskOutput, frame Frame, offset, limit int, budget *int) (int, error) {
-	kind, value, err := displayFrame(frame.Frame)
-	if err != nil {
-		return -1, err
-	}
-	if offset > len(value) || (offset < len(value) && !utf8.RuneStart(value[offset])) {
-		return -1, ErrConflict
-	}
-	for offset < len(value) {
-		end := min(offset+outputChunkBytes, len(value))
-		for end < len(value) && !utf8.RuneStart(value[end]) {
-			end--
+func appendTaskFrame(page *TaskOutput, frame outputFrame, limit int, remaining *int) (int, error) {
+	offset, data := frame.Offset, frame.Data
+	for len(data) > 0 && len(page.Items) < limit {
+		unread := frame.TotalBytes - offset
+		if len(data) < unread && !utf8.FullRune(data) {
+			break
 		}
-		item := OutputItem{frame.Sequence, offset, kind, value[offset:end]}
+		text, err := outputFragment(data, outputChunkBytes, unread)
+		if err != nil {
+			return offset, err
+		}
+		item := OutputItem{Sequence: frame.Sequence, Offset: offset, Kind: frame.Kind, Text: text}
 		encoded, err := json.Marshal(item)
 		if err != nil {
-			return -1, err
+			return offset, err
 		}
-		if len(page.Items) == limit || len(encoded)+1 > *budget {
-			return offset, nil
+		if len(encoded)+1 > *remaining {
+			break
 		}
 		page.Items = append(page.Items, item)
-		*budget -= len(encoded) + 1
-		offset = end
+		*remaining -= len(encoded) + 1
+		offset += len(text)
+		data = data[len(text):]
 	}
-	return -1, nil
+	return offset, nil
 }
 
 func displayFrame(raw string) (string, string, error) {

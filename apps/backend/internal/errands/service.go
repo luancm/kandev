@@ -81,10 +81,21 @@ type operation struct {
 	Operation string
 }
 
+const launchCandidate = "phase='reserved'"
+const stopCandidate = "boundary<>'' AND (stop_receipt='' OR phase='settled')"
+const recoveryCandidate = "phase IN ('allocating','bound','starting') AND stop_receipt=''"
+
+const pendingOperationsQuery = `SELECT id,errand_id,execution_id,token,operation FROM (
+ SELECT a.id,a.errand_id,a.execution_id,a.token,'launch' AS operation,e.created_at
+ FROM errand_attempts a JOIN errands e ON e.id=a.errand_id WHERE ` + launchCandidate + ` AND e.intent=''
+ UNION ALL
+ SELECT a.id,a.errand_id,a.execution_id,a.token,'stop' AS operation,e.created_at
+ FROM errand_attempts a JOIN errands e ON e.id=a.errand_id WHERE ` + stopCandidate + ` AND e.intent<>''
+ ) pending ORDER BY created_at,id`
+
 func (s *Store) pendingOperations(ctx context.Context) ([]operation, error) {
 	var list []operation
-	query := `SELECT a.id,a.errand_id,a.execution_id,a.token,CASE WHEN a.phase='reserved' THEN 'launch' ELSE 'stop' END AS operation FROM errand_attempts a JOIN errands e ON e.id=a.errand_id WHERE (a.phase='reserved' AND e.intent='') OR (a.boundary<>'' AND e.intent<>'' AND (a.stop_receipt='' OR a.phase='settled')) ORDER BY e.created_at, a.id`
-	err := s.pool.Reader().SelectContext(ctx, &list, query)
+	err := s.pool.Reader().SelectContext(ctx, &list, pendingOperationsQuery)
 	return list, err
 }
 
