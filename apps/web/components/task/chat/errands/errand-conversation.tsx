@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { Button } from "@kandev/ui/button";
+import { useAppStore } from "@/components/state-provider";
 import { useTranslation } from "react-i18next";
 import { isCancellableErrand, useErrandSummaries } from "@/hooks/use-errands";
 import type { ErrandReport, ErrandSummary } from "@/lib/api/domains/errands-api";
@@ -34,21 +35,35 @@ const ErrandContext = createContext<ErrandConversation | null>(null);
 
 export function ErrandConversationScope({
   taskId,
+  sessionId,
   children,
 }: {
   taskId: string | null;
+  sessionId: string | null | undefined;
   children: ReactNode;
 }) {
-  const [active, setActive] = useState<string>();
+  const incarnation = useAppStore((state) =>
+    sessionId ? state.taskSessions.items[sessionId]?.queue_incarnation_id : undefined,
+  );
+  const [active, setActive] = useState<{ id: string; incarnation?: string }>();
   const trigger = useRef<HTMLButtonElement>(null);
-  const { snapshot, markVisible, refresh } = useErrandSummaries(taskId);
-  const inspect = useCallback((id: string, button: HTMLButtonElement) => {
-    trigger.current = button;
-    setActive(id);
-  }, []);
+  const connected = useAppStore((state) => state.connection.status === "connected");
+  const { snapshot, markVisible, refresh, invalidate } = useErrandSummaries(
+    taskId,
+    connected,
+    incarnation,
+  );
+  const inspect = useCallback(
+    (id: string, button: HTMLButtonElement) => {
+      trigger.current = button;
+      setActive({ id, incarnation });
+    },
+    [incarnation],
+  );
   const close = useCallback(() => {
+    const entry = trigger.current;
     setActive(undefined);
-    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => entry?.focus({ preventScroll: true }));
   }, []);
   const scope = useMemo(
     () => (taskId ? { taskId, snapshot, markVisible, inspect, refresh } : null),
@@ -58,13 +73,15 @@ export function ErrandConversationScope({
     <ErrandContext.Provider value={scope}>
       <div className="flex h-full min-h-0 min-w-0">
         <div className="min-w-0 flex-1">{children}</div>
-        {taskId && active && (
+        {taskId && active && active.incarnation === incarnation && (
           <ErrandDetailSurface
-            key={active}
+            key={active.id}
             taskId={taskId}
-            id={active}
+            id={active.id}
+            summaryDenied={snapshot[active.id] === null}
             close={close}
             refresh={refresh}
+            invalidateSummaries={invalidate}
           />
         )}
       </div>

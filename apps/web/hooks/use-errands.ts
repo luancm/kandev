@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@/lib/api/client";
 import {
   cancelErrand,
@@ -25,7 +25,8 @@ function shouldRefresh(entry: ErrandSummary) {
     entry.state === "stopping" ||
     entry.state === "stop_unconfirmed" ||
     !entry.return_state ||
-    entry.return_state === "pending"
+    entry.return_state === "pending" ||
+    (entry.return_state === "queued" && entry.wake_state !== "accepted")
   );
 }
 
@@ -33,10 +34,21 @@ function unavailable(error: unknown) {
   return error instanceof ApiError && [401, 403, 404].includes(error.status);
 }
 
-export function useErrandSummaries(taskId: string | null) {
+type SummarySnapshot = Record<string, ErrandSummary | null>;
+
+export function useErrandSummaries(
+  taskId: string | null,
+  connected: boolean,
+  incarnation?: string,
+) {
+  const scope = useMemo(
+    () => ({ taskId, connected, incarnation }),
+    [taskId, connected, incarnation],
+  );
   const [visible, setVisible] = useState<string[]>([]);
-  const [snapshot, setSnapshot] = useState<Record<string, ErrandSummary | null>>({});
+  const [snapshot, setSnapshot] = useState<{ scope: typeof scope; entries: SummarySnapshot }>();
   const [revision, setRevision] = useState(0);
+  const activeRead = useRef<AbortController>(null);
   const markVisible = useCallback((id: string, value: boolean) => {
     setVisible((current) => {
       if (current.includes(id) === value) return current;
@@ -44,44 +56,71 @@ export function useErrandSummaries(taskId: string | null) {
     });
   }, []);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
+  const invalidate = useCallback(() => {
+    activeRead.current?.abort();
+    setSnapshot(undefined);
+    refresh();
+  }, [refresh]);
 
   useEffect(() => {
-    if (!taskId || visible.length === 0) return;
+    if (!connected || !taskId || visible.length === 0) {
+      setSnapshot(undefined);
+      return;
+    }
     const ids = visible.slice(0, maxVisibleEntries);
     const controller = new AbortController();
+    activeRead.current = controller;
     const { signal } = controller;
     let timer: ReturnType<typeof setTimeout>;
     async function read() {
-      if (!taskId) return;
+      if (!taskId || signal.aborted) return;
       try {
         const entries = await readErrandSummaries(taskId, ids, signal);
         if (signal.aborted) return;
         const byId = new Map(entries.map((entry) => [entry.errand_id, entry]));
-        setSnapshot(Object.fromEntries(ids.map((id) => [id, byId.get(id) ?? null])));
+        setSnapshot({
+          scope,
+          entries: Object.fromEntries(ids.map((id) => [id, byId.get(id) ?? null])),
+        });
         if (entries.some(shouldRefresh)) timer = setTimeout(read, pollInterval);
       } catch (error) {
         if (signal.aborted) return;
-        setSnapshot({});
-        if (!unavailable(error)) timer = setTimeout(read, pollInterval);
+        if (unavailable(error)) {
+          setSnapshot({ scope, entries: Object.fromEntries(ids.map((id) => [id, null])) });
+        } else {
+          setSnapshot(undefined);
+          timer = setTimeout(read, pollInterval);
+        }
       }
     }
     void read();
     return () => {
       controller.abort();
+      activeRead.current = null;
       clearTimeout(timer);
     };
-  }, [taskId, visible, revision]);
+  }, [taskId, visible, revision, connected, scope]);
 
-  return { snapshot: visible.length ? snapshot : {}, markVisible, refresh };
+  return {
+    snapshot: visible.length && snapshot?.scope === scope ? snapshot.entries : {},
+    markVisible,
+    refresh,
+    invalidate,
+  };
 }
 
 type DetailState =
-  | { kind: "loading" | "unavailable" | "error" }
+  | { kind: "loading" | "reconnecting" | "unavailable" | "error" }
   | { kind: "ready"; detail: ErrandDetail };
 
-export function useErrandDetail(taskId: string, id: string, revision: number) {
-  const [state, setState] = useState<DetailState>({ kind: "loading" });
+export function useErrandDetail(taskId: string, id: string, revision: number, connected: boolean) {
+  const scope = useMemo(() => ({ taskId, id, connected }), [taskId, id, connected]);
+  const [result, setResult] = useState<{ scope: typeof scope; state: DetailState }>();
   useEffect(() => {
+    if (!connected) {
+      setResult(undefined);
+      return;
+    }
     const controller = new AbortController();
     const { signal } = controller;
     let timer: ReturnType<typeof setTimeout>;
@@ -89,11 +128,11 @@ export function useErrandDetail(taskId: string, id: string, revision: number) {
       try {
         const detail = await readErrand(taskId, id, signal);
         if (signal.aborted) return;
-        setState({ kind: "ready", detail });
+        setResult({ scope, state: { kind: "ready", detail } });
         if (shouldRefresh(detail)) timer = setTimeout(read, pollInterval);
       } catch (error) {
         if (signal.aborted) return;
-        setState({ kind: unavailable(error) ? "unavailable" : "error" });
+        setResult({ scope, state: { kind: unavailable(error) ? "unavailable" : "error" } });
         if (!unavailable(error)) timer = setTimeout(read, pollInterval);
       }
     }
@@ -102,8 +141,9 @@ export function useErrandDetail(taskId: string, id: string, revision: number) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [taskId, id, revision]);
-  return state;
+  }, [taskId, id, revision, connected, scope]);
+  if (!connected) return { kind: "reconnecting" } as const;
+  return result?.scope === scope ? result.state : ({ kind: "loading" } as const);
 }
 
 export function useCancelErrand(taskId: string, id: string, refresh: () => void) {
@@ -131,40 +171,69 @@ export function useCancelErrand(taskId: string, id: string, refresh: () => void)
   return { cancel, state };
 }
 
-type OutputState = { page?: ErrandOutputPage; after?: string; error?: "unavailable" | "failed" };
+type OutputState = {
+  page?: ErrandOutputPage;
+  after?: string;
+  failedCursor?: string;
+  error?: "unavailable" | "failed";
+};
 
-export function useErrandOutput(taskId: string, id: string) {
-  const [state, setState] = useState<OutputState>({});
+export function useErrandOutput(taskId: string, id: string, authorized = true, denied = false) {
+  const identity = useMemo(() => ({ taskId, id }), [taskId, id]);
+  const scope = useMemo(() => ({ identity, authorized }), [identity, authorized]);
+  const [result, setResult] = useState<{ scope: typeof scope; state: OutputState }>();
   const [loading, setLoading] = useState(false);
+  const committed = useRef<{ identity: typeof identity; after?: string }>(null);
   const active = useRef<AbortController | null>(null);
   const load = useCallback(
     async (after?: string) => {
-      if (active.current) return;
+      if (!authorized || active.current) return;
       const request = new AbortController();
       active.current = request;
       setLoading(true);
       try {
         const page = await readErrandOutput(taskId, id, request.signal, after);
-        if (!request.signal.aborted) setState({ page, after });
+        if (request.signal.aborted) return;
+        committed.current = { identity, after };
+        setResult({ scope, state: { page, after } });
       } catch (error) {
-        if (!request.signal.aborted) {
-          setState({ after, error: unavailable(error) ? "unavailable" : "failed" });
+        if (request.signal.aborted) return;
+        if (unavailable(error)) {
+          committed.current = null;
+          setResult({ scope, state: { error: "unavailable" } });
+        } else {
+          setResult((previous) => ({
+            scope,
+            state: {
+              ...(previous?.scope === scope ? previous.state : {}),
+              error: "failed",
+              failedCursor: after,
+            },
+          }));
         }
       } finally {
-        if (active.current === request) active.current = null;
-        if (!request.signal.aborted) setLoading(false);
+        if (active.current === request) {
+          active.current = null;
+          setLoading(false);
+        }
       }
     },
-    [taskId, id],
+    [taskId, id, identity, scope, authorized],
   );
   useEffect(() => {
-    void load();
+    if (!authorized) {
+      setResult(undefined);
+      if (denied) committed.current = null;
+      return;
+    }
+    void load(committed.current?.identity === identity ? committed.current.after : undefined);
     return () => {
       active.current?.abort();
       active.current = null;
     };
-  }, [load]);
-  return { ...state, loading, load };
+  }, [authorized, denied, identity, load]);
+
+  return { ...(result?.scope === scope ? result.state : {}), loading, load };
 }
 
 export function groupErrandOutput(items: ErrandOutputItem[]): ErrandOutputItem[] {

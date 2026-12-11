@@ -1,7 +1,7 @@
 ---
 id: "03-parent-entry"
 title: "Inspect and cancel from desktop and phone parent entries"
-status: in_progress
+status: done
 wave: 2
 depends_on:
   - "01-host-worktree"
@@ -157,4 +157,75 @@ Append `/^trace$`, `/^cancel$/^desktop$` or `/^cancel$/^phone$` to the Go test f
 
 ### 03b · Recovery and accessibility
 
-Pending WO02 integration.
+Verified on `feature/finish-errand-recove-szc` from accepted parent integration `e8de1e291c382913391ed381fed7798d991545cf`. The branch contained the original plan `68573ca360`, sequencing `77f572ab9f`, the [03a first-contributor handoff](#03a--first-contributor-interaction) reviewed at `2e90081f89` and integrated at `40fb65455e`, and the [02 recovery handoff](task-02-recovery-and-return.md#results) reviewed through `5a2899ba69`. Reconnect and bounded output retry landed in `f2b7116847`. Recovery presentation and browser coverage landed in `fabec3a3f8`.
+
+**Recovery and authorization.** An authorized user reopened the selected output cursor after the real backend restarted. The browser discarded the displayed output while disconnected and fetched the same committed cursor after task authorization. A second restart with foreign errand scope returned the production API's 404 and cleared the detail and its actions. Go race checks passed user read/write authorization, sibling agent and foreign task denial, workspace cleanup denial, bounded page reads, retained attempt recovery, unavailable-origin retirement and uncertain dispatch. The live Codex ACP fixture passed in 64.19 seconds. It restarted the backend, preserved one original attempt, execution, submission and stream, and observed one report in both the online and reconnecting parent tabs. The provider receipt was `c44bdef9-bbbc-4a39-a97e-61a4800ae89d`.
+
+**Desktop and phone.** Chromium passed six cases in 53.0 seconds, including all three existing reference cases. Desktop at 1280 × 720 preserved the parent conversation, recovered from a failed second-page request, and kept the stop reason and Retry stop in view when worker output resumed. Keyboard focus entered the Close control and Escape returned it to Inspect. A fine pointer at 767 × 720 used the full-height view, and 768 × 720 used the side pane. Mobile Chrome passed three cases in 19.9 seconds on the 393 × 727 Pixel 5 viewport. The full-height detail had one scroll owner, no horizontal document overflow, 34 px of simulated bottom safe-area clearance, and action targets at least 44 CSS px. After the backend restarted, Retry stop and the original-worker verification reason stayed visible beside the retained output. Back restored focus. The integrated return worker retired a pending return for an obsolete origin, and the Portuguese view displayed the unavailable-return explanation, blocker, evidence, touched path and requested decision. The existing app-wide reload banner appeared after process restart while the errand details reauthorized in place.
+
+**Verification receipt.** Focused Vitest first reproduced four failures in cache/rescope behavior. Final Vitest passed 18 cases. Browser RED reproduced inactive desktop focus, the missing Portuguese return reason, and a stop reason outside the viewport after cursor resume. Typecheck, changed-file Oxlint, i18n checks for all six shipped translations and pseudo, production Vite, Go race checks, 63 public-doc validator tests, and whitespace checks passed. Screenshots, logs, the precise command wrappers, and normal commit hook output are under the task's `evidence/03b/` directory. The scope wrapper uses the shared `/tmp/kandev-errands-mvp-verify.lock`, a 6 GiB memory cap, zero swap and a two-CPU quota. The Vite baseline was terminated under the initial 4 GiB scope. The 6 GiB limit and two Rayon threads passed. The browser gate reused the scoped setup from 03a, with standard Playwright projects, one worker, WS accounting and artifact freshness checks.
+
+```bash
+(cd apps && pnpm install --frozen-lockfile)
+bash ../evidence/03b/verify-scope.sh bash -c 'set -e; make -C apps/backend build-kandev build-agentctl build-mock-agent; cd apps/web; pnpm run build:e2e'
+(cd apps/web && bash ../../../evidence/03b/verify-scope.sh pnpm run build:e2e)
+bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-web.sh
+bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-backend.sh
+bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-live.sh
+bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-browser.sh chromium
+bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-browser.sh mobile-chrome
+node --test scripts/validate-public-docs.test.mjs
+node scripts/validate-public-docs.mjs
+git diff --check
+```
+
+**03b review.** Independent Standards and Spec reviews covered `e8de1e291c..9cde31065d` on `feature/finish-errand-recove-szc`. The bounded fix clears the visible summary batch and aborts its in-flight request after a detail or output denial. A batch that denies the selected errand also clears its open report, retained page and cursor. The desktop pane moves focus to Close when recovery removes the focused detail control, so Escape still returns focus to Inspect. Chromium reproduced all three defects before the fix. The guarded tests also checked that Close and Back preserve the position of an entry midway through a scrollable parent transcript.
+
+The rebuilt web candidate passed 19 Vitest cases, typecheck, changed-file Oxlint, i18n checks, Chromium 8/8 at 1280 × 720 including the 767/768 px boundary case, and Pixel 5 3/3 at 393 × 727. The phone recovery checks retained the 34 px bottom inset and minimum 44 px action targets. Browser tests reused the backend binaries and scoped preflight from the original 03b run. The Go and live Codex ACP results above come from that original handoff. Review logs, screenshots and normal commit hook output are under `evidence/03b/review/` in the task workspace.
+
+```bash
+bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-web.sh
+(cd apps/web && bash ../../../evidence/03b/verify-scope.sh pnpm run build:e2e)
+bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-browser.sh chromium --output ../../../evidence/03b/review/chromium
+bash ../evidence/03b/verify-scope.sh bash ../evidence/03b/verify-browser.sh mobile-chrome --output ../../../evidence/03b/review/mobile-chrome
+node scripts/validate-public-docs.mjs
+python3 scripts/list-docs.py validate
+git diff --check
+```
+
+### 03b follow-up · Initial detail loading
+
+Closed the 03a loading discrepancy from `34e640491b`. The desktop side pane and phone detail share the existing `@kandev/ui` skeleton primitive. The loading layout uses the detail header and scroll region, with space for two rows of metadata. The translated `role="status"` remains available to assistive technology. Reconnect and access denial retain their own messages.
+
+Playwright held the first real detail request in Chromium at 1280 × 720 and on Pixel 5 at 393 × 727. Both cases reproduced the missing skeleton on the accepted base, then verified the skeleton disappears and the scroll region starts at the same position after release. Desktop checked the English loading status and first worker output. Phone checked the Portuguese loading status and the blocked report. Chromium also passed the existing reconnect and access-denial case. The three checks ran serially against a fresh production web bundle and the retained backend binaries using the scoped artifact preflight.
+
+Logs, screenshots and normal hook output are under `evidence/03b/loading-skeleton/` in the task workspace. Web typecheck, changed-file Oxlint, i18n checks and whitespace checks passed.
+
+```bash
+(cd apps/web && bash ../../../evidence/03b/verify-scope.sh pnpm run build:e2e)
+bash ../evidence/03b/verify-scope.sh bash -c 'cd apps/web && KANDEV_E2E_WS_ASSERT=1 pnpm exec playwright test --config ../../../evidence/03b/scoped-playwright.config.ts --project chromium --project mobile-chrome --workers=1 --retries=0 --output ../../../evidence/03b/loading-skeleton/final tests/chat/errands.spec.ts tests/chat/mobile-errands.spec.ts --grep "inspect paged errand output|inspect a blocked report|reauthorize the selected worker page"'
+git diff --check
+```
+
+Delivery is local. Parent integration and the separate scaling work order follow this handoff.
+
+### 03b follow-up review · Loading layout stability
+
+Fresh Standards and Spec reviews covered `34e640491b...bb151b80d9` on `feature/finish-errand-recove-szc`. The local parent branch integrated that exact follow-up in `6a2d3eeca8`. Both reviews found that the original fixture wrapped metadata to two lines and missed the loading-to-ready shift when it fits on one line. Chromium at 1600 × 720 reproduced the scroll region moving from y=185 to y=165. The bounded fix gives the loading and loaded headings the same minimum height while letting longer text wrap. The two browser cases now share the loading check and wait for finite animations before sampling geometry.
+
+Review evidence is under `evidence/03b/loading-skeleton/` in the task workspace. `review-red.log` contains the failing geometry assertion. The original [03a handoff](#03a--first-contributor-interaction) and [03b recovery handoff](#03b--recovery-and-accessibility) record the backend, live-provider, authorization and focus verification.
+
+After rebuilding the web bundle, Chromium passed 8/8 and Pixel 5 passed 3/3 in sequence against the retained backend artifacts. The scroll start stayed steady in the compact English case at 1600 × 720 and the wrapped Portuguese case at 393 × 727. The suite also rechecked the 767/768 px boundary, authorized reconnect and denial, keyboard focus, and phone Back with a 34 px bottom inset and minimum 44 px action targets. Vitest passed 7/7. Typecheck, changed-file Oxlint, i18n, documentation and whitespace checks passed. `review-fix-*.log` contains the verification and commit hook receipts.
+
+```bash
+cd apps/web
+review_evidence=../../../evidence/03b/loading-skeleton
+bash "$review_evidence/../verify-scope.sh" bash -c 'pnpm exec prettier --write components/task/chat/errands/errand-detail.tsx e2e/tests/chat/errand-fixture.ts e2e/tests/chat/errands.spec.ts e2e/tests/chat/mobile-errands.spec.ts && pnpm exec oxlint -c oxlint.config.mjs --deny-warnings components/task/chat/errands/errand-detail.tsx e2e/tests/chat/errand-fixture.ts e2e/tests/chat/errands.spec.ts e2e/tests/chat/mobile-errands.spec.ts && pnpm exec vitest run hooks/use-errands.test.ts && pnpm run typecheck && pnpm run i18n:check'
+bash "$review_evidence/../verify-scope.sh" pnpm run build:e2e
+bash "$review_evidence/../verify-scope.sh" bash "$review_evidence/../verify-browser.sh" chromium --output "$review_evidence/review-fix-chromium"
+bash "$review_evidence/../verify-scope.sh" bash "$review_evidence/../verify-browser.sh" mobile-chrome --output "$review_evidence/review-fix-mobile"
+cd ../..
+node scripts/validate-public-docs.mjs
+python3 scripts/list-docs.py validate
+git diff --check
+```

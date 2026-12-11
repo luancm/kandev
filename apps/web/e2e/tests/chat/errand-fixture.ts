@@ -1,7 +1,9 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
+import type { Locator, Page } from "@playwright/test";
 import type { BackendContext } from "../../fixtures/backend";
-import type { SeedData } from "../../fixtures/test-base";
+import { expect, type SeedData } from "../../fixtures/test-base";
+import { waitForFiniteAnimations } from "../../helpers/animations";
 import type { ApiClient } from "../../helpers/api-client";
 import { DatabaseSync } from "../../helpers/node-sqlite";
 import { waitForAgentMessage } from "../../helpers/session";
@@ -9,7 +11,57 @@ import { waitForAgentMessage } from "../../helpers/session";
 export const briefName = "Trace the retry failure";
 export const outputMarker = "First error: retry budget exhausted";
 
-export async function makeErrandTask(api: ApiClient, seed: SeedData, backend: BackendContext) {
+export async function holdInitialErrandDetail(page: Page, taskId: string, errandId: string) {
+  const requested = Promise.withResolvers<void>();
+  const hold = Promise.withResolvers<void>();
+  await page.route(
+    `**/api/v1/tasks/${taskId}/errands/${errandId}`,
+    async (route) => {
+      requested.resolve();
+      await hold.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  return {
+    release: hold.resolve,
+    async captureLoading(detail: Locator, label: string, screenshotPath: string) {
+      await requested.promise;
+      await expect(detail.getByRole("status")).toHaveText(label);
+      const scroll = detail.getByTestId("errand-detail-scroll");
+      const skeletons = scroll.locator('[data-slot="skeleton"]');
+      await expect(skeletons.first()).toBeInViewport();
+      await waitForFiniteAnimations(detail);
+      await page.screenshot({ path: screenshotPath, animations: "disabled" });
+      const loadingTop = await scroll.evaluate((element) => element.getBoundingClientRect().top);
+      hold.resolve();
+      return async () => {
+        await expect(skeletons).toHaveCount(0);
+        const readyTop = await scroll.evaluate((element) => element.getBoundingClientRect().top);
+        expect(readyTop).toBeCloseTo(loadingTop, 0);
+      };
+    },
+  };
+}
+
+export function errandReadingPosition(entry: Locator) {
+  return entry.evaluate((element) => {
+    const transcript = element.closest(".chat-message-list");
+    if (!transcript) throw new Error("Missing parent transcript");
+    return {
+      offset: element.getBoundingClientRect().top - transcript.getBoundingClientRect().top,
+      scrollTop: transcript.scrollTop,
+      remaining: transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop,
+    };
+  });
+}
+
+export async function makeErrandTask(
+  api: ApiClient,
+  seed: SeedData,
+  backend: BackendContext,
+  withHistory = false,
+) {
   const task = await api.createTaskWithAgent(
     seed.workspaceId,
     "Errand parent",
@@ -23,8 +75,10 @@ export async function makeErrandTask(api: ApiClient, seed: SeedData, backend: Ba
   );
   if (!task.session_id) throw new Error("Missing errand parent session");
   await waitForAgentMessage(api, task.session_id, "Parent kept reviewing the handler.");
+  if (withHistory) await api.seedAgentMessages(task.session_id, 16, "Earlier parent note");
   const fixture = seedErrand(backend, task.id, task.session_id);
-  return { task, ...fixture };
+  if (withHistory) await api.seedAgentMessages(task.session_id, 16, "Later parent note");
+  return { task, sessionId: task.session_id, ...fixture };
 }
 
 export function seedErrand(backend: BackendContext, task: string, session: string) {
@@ -103,4 +157,52 @@ export function seedErrand(backend: BackendContext, task: string, session: strin
       }
     },
   };
+}
+
+export const blockedReport = {
+  outcome: "blocked",
+  summary: "The retry trace needs a source selection.",
+  evidence: ["retry.log:21 recorded HTTP 503."],
+  touched_paths: ["notes/retry-findings.md"],
+  decision_needed: "Choose the caller or server trace.",
+};
+
+export function retainBlockedReport(backend: BackendContext, id: string) {
+  const db = new DatabaseSync(join(backend.tmpDir, "kandev.db"));
+  const payload = JSON.stringify(blockedReport);
+  try {
+    db.exec("PRAGMA busy_timeout=5000; BEGIN IMMEDIATE");
+    // Simulate a settled report from a replaced origin. The production return worker
+    // must retire the pending outbox entry and leave the report available for inspection.
+    db.prepare(
+      "UPDATE errands SET state='blocked',intent='blocked',incarnation_id=?,report=? WHERE id=?",
+    ).run(randomUUID(), payload, id);
+    db.prepare("UPDATE errand_attempts SET phase='released',stop_receipt=? WHERE errand_id=?").run(
+      JSON.stringify({ Class: "linux_cgroup_v2", Empty: true }),
+      id,
+    );
+    db.prepare(
+      "INSERT INTO errand_returns (errand_id,input_id,message_id,occurrence_key,payload,digest) VALUES (?,?,?,?,?,?)",
+    ).run(
+      id,
+      randomUUID(),
+      randomUUID(),
+      `errand:${id}:result:v1`,
+      payload,
+      createHash("sha256").update(payload).digest("hex"),
+    );
+    db.exec("COMMIT");
+  } finally {
+    db.close();
+  }
+}
+
+export function revokeErrandScope(backend: BackendContext, id: string) {
+  const db = new DatabaseSync(join(backend.tmpDir, "kandev.db"));
+  try {
+    db.exec("PRAGMA busy_timeout=5000");
+    db.prepare("UPDATE errands SET workspace_id=? WHERE id=?").run(randomUUID(), id);
+  } finally {
+    db.close();
+  }
 }
