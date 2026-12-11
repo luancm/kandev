@@ -34,6 +34,7 @@ var builtinToolPackages = map[string]PackageID{
 	"get_task_conversation_kandev":                  PackageCore,
 	"get_task_document_kandev":                      PackageCore,
 	"start_errand_kandev":                           PackageCore,
+	"list_errands_kandev":                           PackageCore,
 	"get_errand_kandev":                             PackageCore,
 	"cancel_errand_kandev":                          PackageCore,
 	"get_task_message_operation_kandev":             PackageCore,
