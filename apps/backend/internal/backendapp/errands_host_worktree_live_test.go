@@ -26,6 +26,7 @@ import (
 )
 
 type liveErrandHost struct {
+	survival                                            bool
 	t                                                   *testing.T
 	root, bin, origin, sibling, task, profile, checkout string
 	db                                                  *sql.DB
@@ -35,7 +36,9 @@ type liveErrandHost struct {
 	path                                                string
 }
 
-func newLiveErrandHost(t *testing.T) *liveErrandHost {
+func newLiveErrandHost(t *testing.T) *liveErrandHost { return newLiveErrandHostWithSurvival(t, false) }
+
+func newLiveErrandHostWithSurvival(t *testing.T, survival bool) *liveErrandHost {
 	t.Helper()
 	binary := os.Getenv("KANDEV_TEST_PINNED_CODEX_ACP")
 	if binary == "" {
@@ -44,7 +47,7 @@ func newLiveErrandHost(t *testing.T) *liveErrandHost {
 		require.NoError(t, err)
 	}
 	require.NoError(t, workerdomain.CheckCommand(binary), "install the qualified Codex ACP build or set KANDEV_TEST_PINNED_CODEX_ACP")
-	f := &liveErrandHost{t: t, root: t.TempDir(), port: freePort(t), control: freePort(t), instances: liveErrandPortRange(t)}
+	f := &liveErrandHost{survival: survival, t: t, root: t.TempDir(), port: freePort(t), control: freePort(t), instances: liveErrandPortRange(t)}
 	f.bin = filepath.Join(f.root, "bin")
 	candidateBin := os.Getenv("KANDEV_TEST_ERRAND_BIN_DIR")
 	if candidateBin != "" {
@@ -116,7 +119,7 @@ func (f *liveErrandHost) start() {
 		"KANDEV_SERVER_HOST=127.0.0.1", "KANDEV_SERVER_PORT=" + strconv.Itoa(f.port), "KANDEV_AGENT_STANDALONE_HOST=127.0.0.1",
 		"KANDEV_AGENT_STANDALONE_PORT=" + strconv.Itoa(f.control), "AGENTCTL_INSTANCE_PORT_BASE=" + strconv.Itoa(f.instances),
 		"KANDEV_WEB_DIST_DIR=" + os.Getenv("KANDEV_TEST_ERRAND_WEB_DIST"),
-		"AGENTCTL_INSTANCE_PORT_MAX=" + strconv.Itoa(f.instances+15), "KANDEV_DOCKER_ENABLED=false", "KANDEV_MOCK_AGENT=false", "KANDEV_FEATURES_AGENT_SURVIVAL=false"}
+		"AGENTCTL_INSTANCE_PORT_MAX=" + strconv.Itoa(f.instances+15), "KANDEV_DOCKER_ENABLED=false", "KANDEV_MOCK_AGENT=false", "KANDEV_FEATURES_AGENT_SURVIVAL=" + strconv.FormatBool(f.survival)}
 	require.NoError(t, f.cmd.Start())
 	require.Eventually(t, func() bool {
 		client := &http.Client{Timeout: time.Second}

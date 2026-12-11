@@ -170,6 +170,9 @@ type Manager struct {
 	shellDeliveryMu             sync.Mutex
 	shellDelivery               map[shellDeliveryKey]shellDeliveryBaseline
 	deliveryJournalMu           sync.RWMutex
+	errandDrain                 sync.Once
+	errandDrained               chan struct{}
+	stoppedJournal              *journal.StoppedStream
 	deliveryJournalClose        sync.Once
 	deliveryJournalCloseErr     error
 	deliveryWakeOnce            sync.Once
@@ -4196,6 +4199,9 @@ func (m *Manager) StopForTeardown(ctx context.Context) error {
 	passthroughErr = errors.Join(passthroughErr, m.cleanupPassthroughFiles(ctx))
 	previewErr := m.CloseWorkspacePreview(ctx)
 	if err := m.WaitForAdmission(ctx); err != nil {
+		if m.cfg != nil && m.cfg.ErrandAttempt != nil {
+			return errors.Join(previewErr, err)
+		}
 		// Close durable storage even when an owner misses the drain deadline.
 		// Late readers then fail with a typed closed-journal error, and cannot
 		// mistake shutdown for an empty successful replay.
@@ -4207,7 +4213,14 @@ func (m *Manager) StopForTeardown(ctx context.Context) error {
 	stopErr := m.stop(ctx)
 	preparedErr := m.closePreparedRuntimeOwnersAfterTeardown()
 	instanceCleanupErr := m.closeInstanceCleanupHooks()
-	return errors.Join(passthroughErr, previewErr, stopErr, preparedErr, instanceCleanupErr, m.closeDeliveryJournal())
+	teardownErr := errors.Join(passthroughErr, previewErr, stopErr, preparedErr, instanceCleanupErr)
+	if m.cfg != nil && m.cfg.ErrandAttempt != nil {
+		if teardownErr != nil {
+			return teardownErr
+		}
+		return m.closeStoppedErrandJournal(ctx)
+	}
+	return errors.Join(teardownErr, m.closeDeliveryJournal())
 }
 
 // RegisterInstanceCleanupHook attaches resources whose lifetime is bounded by
@@ -4278,7 +4291,9 @@ func (m *Manager) closePreparedRuntimeOwnersAfterTeardown() error {
 	return errors.Join(closeErrors...)
 }
 
-func (m *Manager) closeDeliveryJournal() error {
+func (m *Manager) closeDeliveryJournal() error { return m.finishDeliveryJournal(false) }
+
+func (m *Manager) finishDeliveryJournal(retain bool) error {
 	if m == nil {
 		return nil
 	}
@@ -4290,18 +4305,24 @@ func (m *Manager) closeDeliveryJournal() error {
 		if writer != nil {
 			writer.close()
 		}
-		m.deliveryJournalMu.Lock()
-		defer m.deliveryJournalMu.Unlock()
-		if m.deliveryJournal == nil {
-			return
-		}
-		m.deliveryJournalCloseErr = m.deliveryJournal.Close()
-		m.deliveryJournal = nil
-		m.deliveryJournalErr = journal.ErrJournalClosed
-		if m.deliveryJournalCloseErr != nil {
-			m.deliveryJournalErr = errors.Join(journal.ErrJournalClosed, m.deliveryJournalCloseErr)
-		}
 	})
+	m.deliveryJournalMu.Lock()
+	defer m.deliveryJournalMu.Unlock()
+	if m.deliveryJournal == nil {
+		return m.deliveryJournalCloseErr
+	}
+	if retain {
+		owner := journal.Stream{SessionID: m.cfg.SessionID, IncarnationID: m.cfg.DeliveryIncarnationID, HarnessGeneration: m.cfg.DeliveryHarnessGeneration, StreamID: m.cfg.DeliveryStreamID}
+		snapshot, err := m.deliveryJournal.CloseForReplay(owner)
+		if err != nil {
+			return err
+		}
+		m.stoppedJournal = snapshot
+	} else {
+		m.deliveryJournalCloseErr = m.deliveryJournal.Close()
+	}
+	m.deliveryJournal = nil
+	m.deliveryJournalErr = errors.Join(journal.ErrJournalClosed, m.deliveryJournalCloseErr)
 	return m.deliveryJournalCloseErr
 }
 

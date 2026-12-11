@@ -1,6 +1,8 @@
 package lifecycle
 
 import (
+	"strings"
+
 	agentctl "github.com/kandev/kandev/internal/agent/runtime/agentctl"
 	agentruntime "github.com/kandev/kandev/internal/agentruntime"
 	"github.com/kandev/kandev/internal/task/models"
@@ -53,7 +55,7 @@ func CorrelateRecoveryInstances(
 
 	instancesBySession := make(map[string][]*agentctl.InstanceInfo)
 	for _, inst := range instances {
-		if inst == nil {
+		if inst == nil || (inst.ScopedInstanceAuth && strings.HasPrefix(inst.SessionID, "errand:")) {
 			continue
 		}
 		instancesBySession[inst.SessionID] = append(instancesBySession[inst.SessionID], inst)

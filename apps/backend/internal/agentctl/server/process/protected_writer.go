@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kandev/kandev/internal/agentctl/acpcompat"
+	"github.com/kandev/kandev/internal/agentctl/journal"
 	"github.com/kandev/kandev/internal/agentctl/server/adapter"
 	"github.com/kandev/kandev/internal/agentctl/server/workerdomain"
 	"github.com/kandev/kandev/internal/agentctl/types"
@@ -77,7 +78,12 @@ func (m *Manager) ReleaseWriter(ctx context.Context, token string, want types.Wr
 	if token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(m.cfg.WriterAllocationToken)) != 1 || w.launch == nil || !w.stopped || w.identity != want {
 		return errors.New("protected writer release is unconfirmed")
 	}
-	return w.launch.Release(ctx)
+	if err := w.launch.Release(ctx); err != nil {
+		return err
+	}
+	m.deliveryJournalMu.Lock()
+	defer m.deliveryJournalMu.Unlock()
+	return m.stoppedJournal.Close()
 }
 
 func (m *Manager) protectedProfile() (workerdomain.CodexProfile, error) {
@@ -117,4 +123,30 @@ func (m *Manager) handleErrandPermissionRequest(ctx context.Context, req *adapte
 	}
 	defer release()
 	return m.handlePermissionRequest(ctx, req)
+}
+
+func (m *Manager) ReadStoppedJournal(ctx context.Context, req types.WriterJournalRequest) (journal.ReplayPage, error) {
+	cfg := m.cfg
+	a := cfg.ErrandAttempt
+	if a == nil || req.ExecutionID != cfg.InstanceID || req.SessionID != cfg.SessionID || req.AttemptID != a.AttemptID || req.AttemptID != cfg.DeliveryIncarnationID || req.StreamID != cfg.DeliveryStreamID || req.HarnessGeneration != cfg.DeliveryHarnessGeneration || req.SubmissionID != a.SubmissionID {
+		return journal.ReplayPage{}, journal.ErrOwnerMismatch
+	}
+	m.deliveryJournalMu.RLock()
+	snapshot := m.stoppedJournal
+	m.deliveryJournalMu.RUnlock()
+	return snapshot.Replay(ctx, req.After)
+}
+
+func (m *Manager) closeStoppedErrandJournal(ctx context.Context) error {
+	m.errandDrain.Do(func() {
+		m.errandDrained = make(chan struct{})
+		go func() { m.wg.Wait(); close(m.errandDrained) }()
+	})
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-m.errandDrained:
+	}
+	_, stopped, err := m.WriterBoundary(m.cfg.WriterAllocationToken)
+	return m.finishDeliveryJournal(err == nil && stopped)
 }

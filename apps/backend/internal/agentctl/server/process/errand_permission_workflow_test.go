@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/kandev/kandev/internal/agentctl/journal"
 	"github.com/kandev/kandev/internal/agentctl/server/process"
 	"github.com/kandev/kandev/internal/agentctl/types"
 	"github.com/kandev/kandev/internal/agentctl/types/streams"
@@ -80,8 +81,8 @@ func (r *permissionRuntime) PromptErrand(ctx context.Context, w errands.Work, ad
 	}
 }
 
-func (r *permissionRuntime) StopWriter(ctx context.Context, id, token string) (types.WriterStatus, error) {
-	if id != r.attempt.ExecutionID || token != r.attempt.Token {
+func (r *permissionRuntime) StopWriter(ctx context.Context, id, token string, expected types.WriterBoundary) (types.WriterStatus, error) {
+	if id != r.attempt.ExecutionID || token != r.attempt.Token || expected != r.boundary {
 		return types.WriterStatus{}, errands.ErrConflict
 	}
 	if err := r.manager.StopForTeardown(ctx); err != nil {
@@ -94,7 +95,10 @@ func (r *permissionRuntime) StopWriter(ctx context.Context, id, token string) (t
 	}
 	return types.WriterStatus{Stopped: true, PlacementClosed: true, StartsDrained: true, Empty: true, ExecutionID: id, AllocationToken: token, AttemptID: r.attempt.ID, Boundary: r.boundary}, nil
 }
-func (r *permissionRuntime) ReleaseWriter(context.Context, string, string, types.WriterBoundary) error {
+func (r *permissionRuntime) ReleaseWriter(_ context.Context, a errands.Attempt, expected types.WriterBoundary) error {
+	if a.ID != r.attempt.ID || a.ExecutionID != r.attempt.ExecutionID || a.Token != r.attempt.Token || expected != r.boundary {
+		return errands.ErrConflict
+	}
 	return nil
 }
 
@@ -124,11 +128,13 @@ func TestErrandHostWorktreePermissionWorkflow(t *testing.T) {
 	queue, err := messagequeue.NewSQLiteRepository(conn, conn)
 	require.NoError(t, err)
 	wakes := make(chan string, 1)
-	stopReturns := store.StartReturns(ctx, messagequeue.NewService(queue, 10, log), func(_ context.Context, task, session string) { wakes <- task + "/" + session }, log)
+	stopReturns := store.StartReturns(ctx, messagequeue.NewService(queue, 10, log), func(_ context.Context, id messagequeue.QueueSessionIdentity) {
+		wakes <- id.TaskID + "/" + id.SessionID + "/" + id.SessionIncarnationID
+	}, log)
 	t.Cleanup(func() { require.NoError(t, stopReturns()) })
 	select {
 	case who := <-wakes:
-		require.Equal(t, "task/parent", who)
+		require.Equal(t, "task/parent/inc-parent", who)
 	case <-time.After(10 * time.Second):
 		t.Fatal("no blocked return")
 	}
@@ -160,7 +166,9 @@ func permissionParentDispatcher(t *testing.T, store *errands.Store, configured e
 	h := handlers.NewHandlers(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, log)
 	h.SetErrands(store)
 
-	h.SetErrandQualification(func(context.Context, string, string) (errands.Profile, error) { return configured, nil })
+	h.SetErrandQualification(func(context.Context, string, string, errands.Profile) (errands.Profile, error) {
+		return configured, nil
+	})
 	dispatcher := ws.NewDispatcher()
 	h.RegisterHandlers(dispatcher)
 	ctx := scope.WithPrincipal(t.Context(), scope.Principal{WorkspaceID: "ws", CallerTaskID: "task", CallerSessionID: "parent", Surface: profile.SurfaceKanbanTask})
@@ -171,4 +179,8 @@ func permissionParentDispatcher(t *testing.T, store *errands.Store, configured e
 		require.NoError(t, err)
 		require.NoError(t, json.Unmarshal(reply.Payload, result))
 	}
+}
+
+func (r *permissionRuntime) ReadStoppedJournal(_ context.Context, a errands.Attempt, _ errands.Boundary, _ uint64) (journal.ReplayPage, error) {
+	return journal.ReplayPage{Stream: journal.Stream{SessionID: "errand:" + a.ErrandID + ":" + a.ID, IncarnationID: a.ID, HarnessGeneration: 1, StreamID: a.StreamID, HighWater: 1}}, nil
 }

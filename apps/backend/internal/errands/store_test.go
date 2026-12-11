@@ -150,7 +150,7 @@ func TestErrandOutputIsolation(t *testing.T) {
 		d, err := f.store.Cancel(ctx, f.origin, a.ErrandID)
 		require.NoError(t, err)
 		require.Equal(t, "stopping", d.State)
-		stop := errands.StopReceipt{Class: "linux_cgroup_v2", ErrandID: a.ErrandID, AttemptID: a.ID, ExecutionID: a.ExecutionID, Token: a.Token, Boundary: b, Reason: "report", PlacementClosed: true, StartsDrained: true, Empty: true}
+		stop := errands.StopReceipt{Class: "linux_cgroup_v2", ErrandID: a.ErrandID, AttemptID: a.ID, ExecutionID: a.ExecutionID, Token: a.Token, Boundary: b, Reason: "report", FinalCursor: 1, PlacementClosed: true, StartsDrained: true, Empty: true}
 		bad := stop
 		bad.Boundary.Manager = "different"
 		require.ErrorIs(t, f.store.ConfirmStop(ctx, bad), errands.ErrUnconfirmed)
@@ -282,11 +282,13 @@ func TestErrandRestartDeliversPendingReport(t *testing.T) {
 		repo, err := messagequeue.NewSQLiteRepository(freshPool.Writer(), freshPool.Reader())
 		require.NoError(t, err)
 		wakes := make(chan string, 2)
-		stop := fresh.StartReturns(ctx, messagequeue.NewService(repo, 10, logger.Default()), func(_ context.Context, task, session string) { wakes <- task + "/" + session }, logger.Default())
+		stop := fresh.StartReturns(ctx, messagequeue.NewService(repo, 10, logger.Default()), func(_ context.Context, id messagequeue.QueueSessionIdentity) {
+			wakes <- id.TaskID + "/" + id.SessionID + "/" + id.SessionIncarnationID
+		}, logger.Default())
 		t.Cleanup(func() { require.NoError(t, stop()) })
 		select {
 		case who := <-wakes:
-			require.Equal(t, "task/parent", who)
+			require.Equal(t, "task/parent/inc-parent", who)
 		case <-time.After(3 * time.Second):
 			t.Fatal("pending return did not wake its origin")
 		}

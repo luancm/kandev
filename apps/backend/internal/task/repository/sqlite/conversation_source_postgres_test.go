@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kandev/kandev/internal/task/models"
+	"github.com/kandev/kandev/internal/task/repository/conversationtx"
 	"github.com/kandev/kandev/internal/testutil"
 )
 
@@ -391,7 +392,7 @@ func TestConversationPostgresReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("begin multi-row receipt transaction: %v", err)
 	}
-	base, err := repo.ensureConversationRevisionTx(ctx, intervalTx, sessionID)
+	base, err := conversationtx.LockRevision(ctx, intervalTx, sessionID)
 	if err != nil {
 		_ = intervalTx.Rollback()
 		t.Fatalf("lock multi-row receipt transaction: %v", err)
@@ -408,7 +409,7 @@ func TestConversationPostgresReceipts(t *testing.T) {
 		}
 	}
 	intervalReceipt := &models.ConversationMutationReceipt{}
-	if err := repo.populateConversationMessageReceipt(ctx, intervalTx, intervalReceipt, base, &models.Message{
+	if err := conversationtx.MessageReceipt(ctx, intervalTx, intervalReceipt, base, &models.Message{
 		ID: "message-conversation-receipts-pg-multi-0", TaskSessionID: sessionID, TaskID: taskID,
 		TurnID: turnID, AuthorType: models.MessageAuthorAgent,
 	}, models.ConversationMutationUpsert); err != nil {

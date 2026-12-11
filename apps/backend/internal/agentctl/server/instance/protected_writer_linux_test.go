@@ -36,7 +36,9 @@ func TestProtectedCodexInstanceStop(t *testing.T) {
 		cleanup, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
 		if _, ok := m.GetInstance(created.ID); ok {
-			b, err := m.StopWriter(cleanup, created.ID, token)
+			expected, _, err := inst.WriterBoundary(token)
+			require.NoError(t, err)
+			b, err := m.StopWriter(cleanup, created.ID, token, expected)
 			if err == nil {
 				require.NoError(t, m.ReleaseWriter(cleanup, created.ID, token, b))
 			}
@@ -69,8 +71,22 @@ func TestProtectedCodexInstanceStop(t *testing.T) {
 	require.Equal(t, b.DirectoryInode, parent.Ino, "kernel writer membership must resolve to the retained slice")
 	require.Equal(t, b.Device, parent.Dev)
 
-	require.Error(t, m.stopWriter(ctx, inst, "foreign"))
-	require.NoError(t, m.stopWriter(ctx, inst, token))
+	require.Error(t, m.StopInstance(ctx, created.ID))
+	stale := b
+	stale.Manager += "-predecessor"
+	_, err = m.StopWriter(ctx, created.ID, token, stale)
+	require.Error(t, err)
+	before, err := os.Stat(ticks)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		st, err := os.Stat(ticks)
+		return err == nil && st.Size() > before.Size()
+	}, 3*time.Second, 50*time.Millisecond, "a stale stop must preserve the current writer")
+	_, err = m.StopWriter(ctx, created.ID, "foreign", b)
+	require.Error(t, err)
+	proof, err := m.StopWriter(ctx, created.ID, token, b)
+	require.NoError(t, err)
+	require.Equal(t, b, proof)
 	retained, ok := m.GetInstance(created.ID)
 	require.True(t, ok, "keep the stopped allocation until its receipt is acknowledged")
 	require.Same(t, inst, retained)

@@ -741,6 +741,7 @@ func startAgentInfrastructure(
 	lifecycleMgr.SetExecutionPolicy(services.ExecutionPolicy)
 	lifecycleMgr.SetAgentDeliveryRepository(repos.Task)
 	if services.Errands != nil {
+		wireErrandMessagePublisher(services.Errands, services.Task, log)
 		lifecycleMgr.SetErrandFrameStore(services.Errands)
 		services.Task.SetErrandCleanupFence(services.Errands.FenceTaskCleanup)
 	}
@@ -1630,7 +1631,7 @@ func startGatewayAndServe(
 	}
 	log.Info("Orchestrator initialized")
 	if queue := orchestratorSvc.GetMessageQueue(); queue != nil && services.Errands != nil {
-		addCleanup(services.Errands.StartReturns(ctx, queue, orchestratorSvc.NotifyQueuedUserPrompt, log))
+		addCleanup(services.Errands.StartReturns(ctx, queue, orchestratorSvc.CheckQueueAdmissionReadiness, log))
 		addCleanup(services.Errands.StartWorkers(ctx, lifecycleMgr, log))
 	}
 

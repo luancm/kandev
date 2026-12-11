@@ -32,20 +32,23 @@ func (m *ControlServer) handleWriter(c *gin.Context) {
 	var reply types.WriterStatus
 	var err error
 	switch c.Param("operation") {
+	case types.WriterJournalReplay:
+		m.readStoppedWriterJournal(c, id, token)
+		return
 	case "status":
 		reply.Boundary, reply.Stopped, err = inst.WriterBoundary(token)
-	case "stop":
+	case types.WriterBoundaryStop:
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 15*time.Second)
 		defer cancel()
-		reply.Boundary, err = m.instMgr.StopWriter(ctx, id, token)
-		reply.Stopped = err == nil
-	case writerRelease:
-		var b types.WriterBoundary
-		if c.ShouldBindJSON(&b) != nil || !b.Valid() {
-			c.AbortWithStatus(http.StatusBadRequest)
+		expected, ok := readWriterBoundary(c)
+		if !ok {
 			return
 		}
-		err = m.instMgr.ReleaseWriter(c.Request.Context(), id, token, b)
+		reply.Boundary, err = m.instMgr.StopWriter(ctx, id, token, expected)
+		reply.Stopped = err == nil
+	case writerRelease:
+		m.releaseStoppedWriter(c, id, token)
+		return
 	default:
 		c.AbortWithStatus(http.StatusNotFound)
 		return
@@ -54,13 +57,32 @@ func (m *ControlServer) handleWriter(c *gin.Context) {
 		c.AbortWithStatus(http.StatusConflict)
 		return
 	}
-	if c.Param("operation") != writerRelease {
-		reply.ExecutionID = id
-		reply.AttemptID = inst.WriterAttempt()
-		reply.AllocationToken = token
-		reply.PlacementClosed, reply.StartsDrained, reply.Empty = reply.Stopped, reply.Stopped, reply.Stopped
-	}
+	reply.ExecutionID = id
+	reply.AttemptID = inst.WriterAttempt()
+	reply.AllocationToken = token
+	reply.PlacementClosed, reply.StartsDrained, reply.Empty = reply.Stopped, reply.Stopped, reply.Stopped
 	c.JSON(http.StatusOK, reply)
+}
+
+func (m *ControlServer) releaseStoppedWriter(c *gin.Context, id, token string) {
+	b, ok := readWriterBoundary(c)
+	if !ok {
+		return
+	}
+	if err := m.instMgr.ReleaseWriter(c.Request.Context(), id, token, b); err != nil {
+		c.AbortWithStatus(http.StatusConflict)
+		return
+	}
+	c.JSON(http.StatusOK, types.WriterStatus{})
+}
+
+func readWriterBoundary(c *gin.Context) (types.WriterBoundary, bool) {
+	var b types.WriterBoundary
+	if c.ShouldBindJSON(&b) != nil || !b.Valid() {
+		c.AbortWithStatus(http.StatusBadRequest)
+		return types.WriterBoundary{}, false
+	}
+	return b, true
 }
 
 func (m *ControlServer) qualifyWriter(c *gin.Context) {
@@ -75,5 +97,20 @@ func (m *ControlServer) qualifyWriter(c *gin.Context) {
 		c.AbortWithStatus(http.StatusConflict)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"command": cmd, "qualified": true})
+	c.JSON(http.StatusOK, gin.H{"command": cmd, "qualified": true, "stop_operation": types.WriterBoundaryStop, "journal_operation": types.WriterJournalReplay})
+}
+
+func (m *ControlServer) readStoppedWriterJournal(c *gin.Context, id, token string) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
+	var req types.WriterJournalRequest
+	if c.ShouldBindJSON(&req) != nil {
+		c.AbortWithStatus(http.StatusBadRequest)
+		return
+	}
+	page, err := m.instMgr.ReadStoppedJournal(c.Request.Context(), id, token, req)
+	if err != nil {
+		c.AbortWithStatus(http.StatusConflict)
+		return
+	}
+	c.JSON(http.StatusOK, page)
 }

@@ -562,7 +562,17 @@ func (m *Manager) ListLiveStandaloneExecutorsRunning(ctx context.Context) ([]*mo
 	if !ok {
 		return nil, nil
 	}
-	return lister.ListExecutorsRunningLiveStandalone(ctx)
+	rows, err := lister.ListExecutorsRunningLiveStandalone(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var sessions []*models.ExecutorRunning
+	for _, row := range rows {
+		if row != nil && !strings.HasPrefix(row.SessionID, "errand:") {
+			sessions = append(sessions, row)
+		}
+	}
+	return sessions, nil
 }
 
 // ListLivePluginExecutorsRunning includes stopped inventory so callers can

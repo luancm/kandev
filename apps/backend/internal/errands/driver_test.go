@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/kandev/kandev/internal/agentctl/journal"
 	"github.com/kandev/kandev/internal/agentctl/types"
 	"github.com/kandev/kandev/internal/errands"
 	"github.com/stretchr/testify/require"
@@ -14,10 +15,10 @@ type writerControl struct {
 	release func()
 }
 
-func (w writerControl) StopWriter(context.Context, string, string) (types.WriterStatus, error) {
+func (w writerControl) StopWriter(context.Context, string, string, types.WriterBoundary) (types.WriterStatus, error) {
 	return w.status, nil
 }
-func (w writerControl) ReleaseWriter(context.Context, string, string, types.WriterBoundary) error {
+func (w writerControl) ReleaseWriter(context.Context, errands.Attempt, types.WriterBoundary) error {
 	w.release()
 	return nil
 }
@@ -57,4 +58,8 @@ func TestErrandAttemptContainment(t *testing.T) {
 		require.NoError(t, f.store.StopWriter(ctx, a, control))
 		require.Equal(t, 1, released, "committed release acknowledgement survives stop replay")
 	})
+}
+
+func (w writerControl) ReadStoppedJournal(_ context.Context, a errands.Attempt, _ errands.Boundary, _ uint64) (journal.ReplayPage, error) {
+	return journal.ReplayPage{Stream: journal.Stream{SessionID: "errand:" + a.ErrandID + ":" + a.ID, IncarnationID: a.ID, HarnessGeneration: 1, StreamID: a.StreamID, HighWater: 0}}, nil
 }

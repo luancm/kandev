@@ -33,7 +33,7 @@ func (s *Store) Read(ctx context.Context, o Origin, id string, after int64, limi
 	}
 	err := s.parent(ctx, o, id, func(tx *sqlx.Tx, r record) error {
 		var err error
-		p.Detail, err = r.detail()
+		p.Detail, err = r.detail(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -84,7 +84,7 @@ func appendOwnedFrame(ctx context.Context, tx *sqlx.Tx, r record, a Attempt, seq
 		return nil
 	}
 	setup := attemptSetupFrame(event) && (r.Phase == phaseAllocating || r.Phase == phaseBound)
-	if seq != last+1 || (r.Phase != "starting" && !setup) {
+	if seq != last+1 || (r.Phase != phaseStarting && !setup) {
 		return ErrConflict
 	}
 	_, err = tx.ExecContext(ctx, tx.Rebind("INSERT INTO errand_events(attempt_id,stream_id,sequence,frame) VALUES(?,?,?,?)"), a.ID, a.StreamID, seq, frame)

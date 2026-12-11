@@ -174,6 +174,7 @@ type Submission struct {
 type Journal struct {
 	mu                       sync.RWMutex
 	db                       *bolt.DB
+	file                     *os.File
 	pageSize                 int64
 	config                   Config
 	diskCapacityMu           sync.Mutex
@@ -206,29 +207,45 @@ func Open(config Config) (journal *Journal, err error) {
 			return nil, newOpenError(config.Path, config.OpenTimeout, time.Since(started), fmt.Errorf("secure journal directory: %w", err))
 		}
 	}
-	options := &bolt.Options{Timeout: config.OpenTimeout, NoSync: false, ReadOnly: config.ReadOnly}
-	if config.ExistingOnly {
-		options.OpenFile = func(path string, flags int, mode os.FileMode) (*os.File, error) {
-			return os.OpenFile(path, flags&^os.O_CREATE, mode)
-		}
-	}
-	db, err := bolt.Open(config.Path, 0o600, options)
-	if err != nil {
+	journal = &Journal{config: config}
+	if err = journal.openDB(config.ExistingOnly); err != nil {
 		return nil, newOpenError(config.Path, config.OpenTimeout, time.Since(started), fmt.Errorf("open delivery journal: %w", err))
 	}
-	// Page size is immutable; Info also reads the mapping, so capture it before concurrent writes.
-	journal = &Journal{db: db, pageSize: int64(db.Info().PageSize), config: config}
 	if config.ReadOnly {
 		err = journal.validateReadOnly()
 	} else {
 		err = journal.initialize()
 	}
 	if err != nil {
-		_ = db.Close()
+		_ = journal.db.Close()
 		return nil, newOpenError(config.Path, config.OpenTimeout, time.Since(started), err)
 	}
 	journal.refreshMetrics()
 	return journal, nil
+}
+
+// openDB retains the handle bbolt actually opened so a stopped owner can
+// authenticate its last storage object even after journal compaction.
+func (j *Journal) openDB(existingOnly bool) error {
+	var file *os.File
+	opts := &bolt.Options{Timeout: j.config.OpenTimeout, ReadOnly: j.config.ReadOnly}
+	opts.OpenFile = func(path string, flags int, mode os.FileMode) (*os.File, error) {
+		if existingOnly {
+			flags &^= os.O_CREATE
+		}
+		f, err := os.OpenFile(path, flags, mode)
+		if err == nil && file == nil {
+			file = f
+		}
+		return f, err
+	}
+	db, err := bolt.Open(j.config.Path, 0600, opts)
+	if err != nil {
+		return err
+	}
+	j.db, j.file = db, file
+	j.pageSize = int64(db.Info().PageSize)
+	return nil
 }
 
 func (j *Journal) initialize() error {
@@ -445,20 +462,11 @@ func (j *Journal) Compact(ctx context.Context) error {
 	}
 	j.db = nil
 	if err := os.Rename(temporaryPath, j.config.Path); err != nil {
-		reopened, reopenErr := bolt.Open(j.config.Path, 0o600, &bolt.Options{Timeout: j.config.OpenTimeout, NoSync: false})
-		if reopenErr == nil {
-			j.db = reopened
-			j.pageSize = int64(reopened.Info().PageSize)
-		}
-		return errors.Join(fmt.Errorf("replace compacted journal: %w", err), reopenErr)
+		return errors.Join(fmt.Errorf("replace compacted journal: %w", err), j.openDB(false))
 	}
-	reopened, err := bolt.Open(j.config.Path, 0o600, &bolt.Options{Timeout: j.config.OpenTimeout, NoSync: false})
-	if err != nil {
-		j.db = nil
+	if err := j.openDB(false); err != nil {
 		return fmt.Errorf("reopen compacted journal: %w", err)
 	}
-	j.db = reopened
-	j.pageSize = int64(reopened.Info().PageSize)
 	return nil
 }
 

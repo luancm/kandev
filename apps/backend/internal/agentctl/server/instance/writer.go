@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 
+	"github.com/kandev/kandev/internal/agentctl/journal"
 	"github.com/kandev/kandev/internal/agentctl/types"
 )
 
@@ -34,10 +35,14 @@ func (m *Manager) stopWriter(ctx context.Context, inst *Instance, token string) 
 	return m.stopInstance(ctx, inst.ID, inst)
 }
 
-func (m *Manager) StopWriter(ctx context.Context, id, token string) (types.WriterBoundary, error) {
+func (m *Manager) StopWriter(ctx context.Context, id, token string, expected types.WriterBoundary) (types.WriterBoundary, error) {
 	inst, ok := m.GetInstance(id)
 	if !ok {
 		return types.WriterBoundary{}, ErrWriterUnavailable
+	}
+	b, _, err := inst.WriterBoundary(token)
+	if err != nil || !expected.Valid() || expected != b {
+		return types.WriterBoundary{}, errors.Join(err, ErrWriterUnavailable)
 	}
 	if err := m.stopWriter(ctx, inst, token); err != nil {
 		return types.WriterBoundary{}, err
@@ -78,3 +83,27 @@ func (m *Manager) releaseWriter(ctx context.Context, inst *Instance, token strin
 func (inst *Instance) HasProtectedWriter() bool { return inst.writerToken != "" }
 
 func (inst *Instance) WriterAttempt() string { return inst.writerAttempt }
+
+func (m *Manager) ReadStoppedJournal(ctx context.Context, id, token string, req types.WriterJournalRequest) (journal.ReplayPage, error) {
+	inst, ok := m.GetInstance(id)
+	if !ok {
+		return journal.ReplayPage{}, ErrWriterUnavailable
+	}
+	inst.stopMu.Lock()
+	defer inst.stopMu.Unlock()
+	current, ok := m.GetInstance(id)
+	if !ok || current != inst || !inst.portReleased || req.ExecutionID != id || !req.Boundary.Valid() {
+		return journal.ReplayPage{}, ErrWriterUnavailable
+	}
+	b, stopped, err := inst.WriterBoundary(token)
+	if err != nil || !stopped || b != req.Boundary {
+		return journal.ReplayPage{}, ErrWriterUnavailable
+	}
+	reader, ok := inst.manager.(interface {
+		ReadStoppedJournal(context.Context, types.WriterJournalRequest) (journal.ReplayPage, error)
+	})
+	if !ok {
+		return journal.ReplayPage{}, ErrWriterUnavailable
+	}
+	return reader.ReadStoppedJournal(ctx, req)
+}

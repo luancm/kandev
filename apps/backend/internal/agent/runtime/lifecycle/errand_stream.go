@@ -92,5 +92,13 @@ func validateErrandReplayRange(e *AgentExecution, status *agentctl.DeliveryStatu
 
 func errandDescriptorReady(e *AgentExecution, status *agentctl.DeliveryStatus, cursor uint64) bool {
 	fresh := e.DeliveryMode == "" && e.deliveryBootstrap.Load() && cursor == 0 && status.SubmissionCount == 0 && status.Stream == nil
-	return (fresh || e.DeliveryMode == DurableDeliveryV1) && e.DeliveryIncarnationID != "" && e.DeliveryHarnessGeneration != 0 && !status.Unresolved
+	return (fresh || e.DeliveryMode == DurableDeliveryV1) && e.DeliveryIncarnationID != "" && e.DeliveryHarnessGeneration != 0 && ((!status.Unresolved && status.SubmissionCount == 0) || errandSubmissionsMatch(e, status))
+}
+
+func errandSubmissionsMatch(e *AgentExecution, d *agentctl.DeliveryStatus) bool {
+	if d.SubmissionsTruncated || d.SubmissionCount != 1 || len(d.Submissions) != 1 {
+		return false
+	}
+	s := d.Submissions[0]
+	return s.ID != "" && s.ID == e.deliverySubmissionIDSnapshot() && s.SessionID == d.SessionID && s.StreamID == d.StreamID && s.IncarnationID == d.IncarnationID && s.HarnessGeneration == d.HarnessGeneration
 }

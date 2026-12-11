@@ -1881,7 +1881,6 @@ func configureTaskHandler(p routeParams, taskH *taskhandlers.TaskHandlers, hando
 	configureWorkspaceAdoptionCaller(taskH)
 	if p.services.Errands != nil {
 		registerErrandRoutes(p.router, p.taskSvc, p.services.Errands)
-		wireErrandMessagePublisher(p)
 	}
 	taskH.SetBackgroundWorkEnabled(p.features.AgentBackgroundWork)
 	if p.services != nil && p.services.User != nil {

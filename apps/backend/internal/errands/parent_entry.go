@@ -6,25 +6,25 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+
 	"github.com/kandev/kandev/internal/db/dialect"
 	"github.com/kandev/kandev/internal/task/models"
+	"github.com/kandev/kandev/internal/task/repository/conversationtx"
 )
 
 // SetMessagePublisher installs the application transcript publisher at startup.
-func (s *Store) SetMessagePublisher(publish func(context.Context, string)) {
+func (s *Store) SetMessagePublisher(publish func(context.Context, *models.ConversationMutationReceipt)) {
 	s.publish = publish
 }
 
-func insertParentEntry(ctx context.Context, tx *sqlx.Tx, o Origin, id, turn, name string) error {
+func insertParentEntry(ctx context.Context, tx *sqlx.Tx, o Origin, id, turn, name string) (*models.ConversationMutationReceipt, error) {
 	now := time.Now().UTC()
-	_, err := tx.ExecContext(ctx, tx.Rebind(`INSERT INTO task_session_messages
- (id,task_session_id,task_id,turn_id,author_type,content,type,created_at,updated_at)
- VALUES(?,?,?,?,?,?,?,?,?)`), id, o.SessionID, o.TaskID, turn, models.MessageAuthorAgent, name, models.MessageTypeErrandRef, now, now)
+	mutation, err := conversationtx.InsertMessage(ctx, tx, &models.Message{ID: id, TaskID: o.TaskID, TaskSessionID: o.SessionID, TurnID: turn, AuthorType: models.MessageAuthorAgent, Content: name, Type: models.MessageTypeErrandRef, CreatedAt: now, UpdatedAt: now}, "{}")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE tasks SET errand_count=errand_count+1 WHERE id=? AND workspace_id=?"), o.TaskID, o.WorkspaceID)
-	return err
+	return mutation, err
 }
 
 // Initialize the projection once for rows admitted before the parent entry existed.

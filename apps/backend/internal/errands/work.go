@@ -29,11 +29,18 @@ func (s *Store) LaunchWork(ctx context.Context, a Attempt) (Work, error) {
 		if err := checkLaunch(ctx, tx, r); err != nil {
 			return err
 		}
-		w = Work{Attempt: r.Attempt, Origin: Origin{r.Workspace, r.Task, r.Session}, Profile: Profile{r.Profile, r.Model}, Path: r.Path}
-		if err := json.Unmarshal([]byte(r.Selection), &w.Checkouts); err != nil {
-			return err
-		}
-		return json.Unmarshal([]byte(r.Brief), &w.Brief)
+		var err error
+		w, err = r.work()
+		return err
 	})
+	return w, err
+}
+
+func (r record) work() (Work, error) {
+	w := Work{Attempt: r.Attempt, Origin: Origin{r.Workspace, r.Task, r.Session}, Profile: Profile{ID: r.Profile, Model: r.Model}, Path: r.Path}
+	if err := json.Unmarshal([]byte(r.Selection), &w.Checkouts); err != nil {
+		return Work{}, err
+	}
+	err := json.Unmarshal([]byte(r.Brief), &w.Brief)
 	return w, err
 }

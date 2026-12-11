@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kandev/kandev/internal/agentctl/journal"
 	"github.com/kandev/kandev/internal/agentctl/types"
 	"github.com/kandev/kandev/internal/common/logger"
 	"github.com/kandev/kandev/internal/errands"
@@ -41,10 +42,10 @@ func (h *heldErrandLaunch) PromptErrand(ctx context.Context, _ errands.Work, adm
 	close(h.prompt)
 	return nil
 }
-func (h *heldErrandLaunch) StopWriter(_ context.Context, id, token string) (types.WriterStatus, error) {
+func (h *heldErrandLaunch) StopWriter(_ context.Context, id, token string, expected types.WriterBoundary) (types.WriterStatus, error) {
 	return types.WriterStatus{ExecutionID: id, AllocationToken: token, AttemptID: h.last.ID, Stopped: true, PlacementClosed: true, StartsDrained: true, Empty: true, Boundary: h.boundary}, nil
 }
-func (h *heldErrandLaunch) ReleaseWriter(context.Context, string, string, types.WriterBoundary) error {
+func (h *heldErrandLaunch) ReleaseWriter(context.Context, errands.Attempt, types.WriterBoundary) error {
 	return nil
 }
 
@@ -54,7 +55,7 @@ func TestErrandHostWorktree(t *testing.T) {
 	withDatabases(t, func(t *testing.T, f *fixture) {
 		ctx := t.Context()
 		h := &heldErrandLaunch{work: make(chan errands.Work), resume: make(chan struct{}), prompt: make(chan struct{}), boundary: errands.Boundary{Manager: "fixture", Boot: "boot", SliceInvocation: "slice", ServiceInvocation: "service", Device: 3, DirectoryInode: 21, EventsInode: 22}}
-		qualify := func(context.Context, string, string) (errands.Profile, error) { return f.profile, nil }
+		qualify := func(context.Context, string, string, errands.Profile) (errands.Profile, error) { return f.profile, nil }
 		first, err := f.store.Admit(ctx, f.origin, f.brief, qualify)
 		require.NoError(t, err)
 		shutdown := f.store.StartWorkers(ctx, h, logger.Default())
@@ -122,4 +123,8 @@ func TestErrandAllocationRefusedBeforeCreate(t *testing.T) {
 		}, 3*time.Second, 30*time.Millisecond)
 		require.NoError(t, f.store.FenceTaskCleanup(ctx, f.origin.TaskID))
 	})
+}
+
+func (h *heldErrandLaunch) ReadStoppedJournal(_ context.Context, a errands.Attempt, _ errands.Boundary, _ uint64) (journal.ReplayPage, error) {
+	return journal.ReplayPage{Stream: journal.Stream{SessionID: "errand:" + a.ErrandID + ":" + a.ID, IncarnationID: a.ID, HarnessGeneration: 1, StreamID: a.StreamID, HighWater: 0}}, nil
 }
