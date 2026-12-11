@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/kandev/kandev/internal/errands/metrics"
 	"github.com/kandev/kandev/internal/task/repository/turnsql"
 )
 
@@ -32,13 +33,13 @@ func errandWakeReady(ctx context.Context, tx *sqlx.Tx, msg *QueuedMessage, ident
 }
 
 // The current session identity has been validated under the queue lock.
-func discardReplacedErrand(ctx context.Context, tx *sqlx.Tx, identity QueueSessionIdentity, msg *QueuedMessage) (bool, error) {
+func discardReplacedErrand(ctx context.Context, tx *sqlx.Tx, identity QueueSessionIdentity, msg *QueuedMessage, changes *metrics.WakeChanges) (bool, error) {
 	var incarnation string
 	err := tx.GetContext(ctx, &incarnation, tx.Rebind(`SELECT session_incarnation_id FROM managed_input_receipts WHERE input_id=? AND session_id=? AND task_id=? AND origin='errand'`), msg.ID, msg.SessionID, msg.TaskID)
 	if err != nil || incarnation == identity.SessionIncarnationID {
 		return false, err
 	}
-	if err := retireErrandReceipt(ctx, tx, *msg, "origin_unavailable"); err != nil {
+	if err := retireErrandReceipt(ctx, tx, *msg, "origin_unavailable", changes); err != nil {
 		return false, err
 	}
 	res, err := tx.ExecContext(ctx, tx.Rebind("DELETE FROM queued_messages WHERE id=? AND session_id=? AND task_id=?"), msg.ID, msg.SessionID, msg.TaskID)

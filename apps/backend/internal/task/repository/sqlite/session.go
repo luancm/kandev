@@ -20,6 +20,7 @@ import (
 	"github.com/kandev/kandev/internal/common/constants"
 	"github.com/kandev/kandev/internal/db"
 	"github.com/kandev/kandev/internal/db/dialect"
+	"github.com/kandev/kandev/internal/errands/metrics"
 	"github.com/kandev/kandev/internal/orchestrator/messagequeue"
 	"github.com/kandev/kandev/internal/task/models"
 	"github.com/kandev/kandev/internal/task/recoveryclaim"
@@ -5395,7 +5396,8 @@ func (r *Repository) DeleteTaskSessionWithAttachments(
 			return nil, fmt.Errorf("detach retained usage before session prune: %w", err)
 		}
 	}
-	deletedAttachments, err := r.purgeTaskSessionStateTx(ctx, tx, session)
+	var changes metrics.WakeChanges
+	deletedAttachments, err := r.purgeTaskSessionStateTx(ctx, tx, session, &changes)
 	if err != nil {
 		return nil, err
 	}
@@ -5411,6 +5413,7 @@ func (r *Repository) DeleteTaskSessionWithAttachments(
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	changes.Publish()
 	usageDeleted = true
 	r.notifyTaskSessionQueuePurged(ctx, session.TaskID, session.ID)
 	return deletedAttachments, nil
@@ -5446,6 +5449,7 @@ func (r *Repository) purgeTaskSessionStateTx(
 	ctx context.Context,
 	tx *sqlx.Tx,
 	session *models.TaskSession,
+	changes *metrics.WakeChanges,
 ) ([]*models.TaskMessageAttachment, error) {
 	if err := lockSessionTurnWrites(ctx, tx, r.db.DriverName(), session.ID); err != nil {
 		return nil, err
@@ -5464,7 +5468,7 @@ func (r *Repository) purgeTaskSessionStateTx(
 		SessionID:            session.ID,
 		SessionIncarnationID: session.QueueIncarnationID,
 	}
-	if err := messagequeue.DeleteSessionInTransaction(ctx, tx, r.db, identity); err != nil {
+	if err := messagequeue.DeleteSessionInTransaction(ctx, tx, r.db, identity, changes); err != nil {
 		if !db.IsMissingTableError(err) {
 			return nil, fmt.Errorf("purge deleted session queue: %w", err)
 		}

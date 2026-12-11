@@ -119,6 +119,7 @@ func (s *Store) reserve(ctx context.Context, o Origin, b Brief, p Profile, origi
 		err = tx.QueryRowContext(ctx, tx.Rebind(`SELECT id,fingerprint FROM errands WHERE session_id=? AND incarnation_id=? AND request_id=?`), o.SessionID, inc, b.RequestID).Scan(&id, &fingerprint)
 		if err == nil {
 			if fingerprint != digest(string(body)) {
+				starts.Add("conflict", 1)
 				return ErrConflict
 			}
 			replay = true
@@ -136,6 +137,7 @@ func (s *Store) reserve(ctx context.Context, o Origin, b Brief, p Profile, origi
 	if err != nil {
 		return Attempt{}, false, err
 	}
+	countReservation(replay)
 	if err = s.barrier.Await(ctx); err != nil {
 		return Attempt{}, false, err
 	}

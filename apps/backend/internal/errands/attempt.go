@@ -9,6 +9,7 @@ import (
 	"github.com/kandev/kandev/internal/mcp/scope"
 )
 
+const stateStopUnconfirmed = "stop_unconfirmed"
 const outcomeCancelled = "cancelled"
 const phaseAllocating = "allocating"
 const phaseBound = "bound"
@@ -40,7 +41,8 @@ type Detail struct {
 }
 
 type record struct {
-	RecoveryReason string `db:"recovery_reason"`
+	stopChanges    *stopChanges `db:"-"`
+	RecoveryReason string       `db:"recovery_reason"`
 	Attempt
 	Workspace   string
 	Task        string
@@ -128,17 +130,20 @@ func (s *Store) worker(ctx context.Context, id, attempt, execution, token string
 	if err != nil {
 		return admissionError(err)
 	}
+	var changes stopChanges
 	err = s.transaction(ctx, task, func(tx *sqlx.Tx) error {
 		var r record
 		err := tx.GetContext(ctx, &r, tx.Rebind(ownedRecord+" WHERE a.id=? AND a.execution_id=? AND a.token=? AND e.id=?"), attempt, execution, token, id)
 		if err != nil {
 			return err
 		}
+		r.stopChanges = &changes
 		return work(tx, r)
 	})
 	if err != nil {
 		return err
 	}
+	changes.publish()
 	return s.barrier.Await(ctx)
 }
 
@@ -231,7 +236,7 @@ func recordReportCandidate(ctx context.Context, tx *sqlx.Tx, r record, report ty
 	if r.Report == string(data) {
 		return nil
 	}
-	if r.Phase != phaseStarting || r.Intent != "" || (r.State != "running" && r.State != "stop_unconfirmed") {
+	if r.Phase != phaseStarting || r.Intent != "" || (r.State != "running" && r.State != stateStopUnconfirmed) {
 		return ErrConflict
 	}
 	_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state='stopping',recovery_reason='',intent=?,report=? WHERE id=?"), report.Outcome, string(data), r.ErrandID)

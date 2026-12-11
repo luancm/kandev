@@ -8,6 +8,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/kandev/kandev/internal/db"
+	"github.com/kandev/kandev/internal/errands/metrics"
 )
 
 // ErrandReceiptIdentity binds the outbox (o) and managed receipt (r) to the
@@ -44,7 +45,7 @@ type errandPurgeCandidate struct {
 // reconcilePurgedErrandWakes runs under the purge's session locks. The FIFO
 // marker is authoritative until purge removes it. A missing row gives no proof
 // that dispatch was unattempted.
-func reconcilePurgedErrandWakes(ctx context.Context, tx *sqlx.Tx, identity QueueSessionIdentity) error {
+func reconcilePurgedErrandWakes(ctx context.Context, tx *sqlx.Tx, identity QueueSessionIdentity, changes *metrics.WakeChanges) error {
 	for _, table := range []string{"errand_returns", "managed_input_receipts"} {
 		present, err := db.TableExistsContext(ctx, tx, table)
 		if err != nil || !present {
@@ -62,9 +63,15 @@ func reconcilePurgedErrandWakes(ctx context.Context, tx *sqlx.Tx, identity Queue
 	bind := tx.Rebind(`UPDATE managed_input_receipts SET state='completed',outcome=?,updated_at=?
  WHERE input_id IN (SELECT r.input_id` + receipts + " WHERE " + scope +
 		" AND o.state='queued' AND NOT " + errandBoundWake + " AND NOT " + errandSavedWake + " AND " + errandTerminalEvidence + ")")
-	if _, err := tx.ExecContext(ctx, bind, append([]any{errandTerminalAccepted, now}, args...)...); err != nil {
+	result, err := tx.ExecContext(ctx, bind, append([]any{errandTerminalAccepted, now}, args...)...)
+	if err != nil {
 		return fmt.Errorf("retain terminal errand acceptance: %w", err)
 	}
+	saved, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	changes.Accepted += saved
 	var candidates []errandPurgeCandidate
 	query := `SELECT q.id,e.id AS errand_id,q.queued_by,q.metadata_json,o.digest,o.occurrence_key AS occurrence,
  EXISTS (SELECT 1 FROM agent_delivery_submissions submission WHERE ` + errandSubmissionIdentity + `) AS submitted` + receipts + `
@@ -74,14 +81,14 @@ func reconcilePurgedErrandWakes(ctx context.Context, tx *sqlx.Tx, identity Queue
 		return fmt.Errorf("read errand wake purge candidates: %w", err)
 	}
 	for _, candidate := range candidates {
-		if err := candidate.reconcile(ctx, tx, now); err != nil {
+		if err := candidate.reconcile(ctx, tx, now, changes); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (c errandPurgeCandidate) reconcile(ctx context.Context, tx *sqlx.Tx, now time.Time) error {
+func (c errandPurgeCandidate) reconcile(ctx context.Context, tx *sqlx.Tx, now time.Time, changes *metrics.WakeChanges) error {
 	msg := QueuedMessage{ID: c.ID, QueuedBy: c.QueuedBy}
 	if json.Unmarshal([]byte(c.Metadata), &msg.Metadata) != nil || !msg.IsErrandReturn() ||
 		msg.Metadata["errand_id"] != c.ErrandID || msg.Metadata[metadataManagedInputDigest] != c.Digest ||
@@ -97,9 +104,16 @@ func (c errandPurgeCandidate) reconcile(ctx context.Context, tx *sqlx.Tx, now ti
 	if attempted || c.Submitted {
 		state, outcome = ManagedInputStateUncertain, "dispatch_attempted_without_receipt"
 	}
-	_, err := tx.ExecContext(ctx, tx.Rebind(`UPDATE managed_input_receipts AS r SET state=?,outcome=?,updated_at=?
+	result, err := tx.ExecContext(ctx, tx.Rebind(`UPDATE managed_input_receipts AS r SET state=?,outcome=?,updated_at=?
  WHERE r.input_id=? AND r.state='accepted' AND r.turn_id='' AND r.execution_id='' AND EXISTS (
  SELECT 1 FROM errands e JOIN errand_returns o ON o.errand_id=e.id WHERE e.id=? AND o.state='queued'
  AND `+ErrandReceiptIdentity+`)`), state, outcome, now, c.ID, c.ErrandID)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 1 {
+		countRetiredWake(changes, state)
+	}
 	return err
 }

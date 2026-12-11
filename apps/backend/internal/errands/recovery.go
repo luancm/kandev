@@ -99,7 +99,7 @@ func (s *Store) recoverRetainedWriter(ctx context.Context, rt Runtime, w Work, b
 			reason = reasonWriterUnavailable
 		}
 		if b.Valid() {
-			return errors.Join(recoverErr, s.markRecoveryState(ctx, w.Attempt, "stop_unconfirmed", reason))
+			return errors.Join(recoverErr, s.markRecoveryState(ctx, w.Attempt, stateStopUnconfirmed, reason))
 		}
 	}
 	if recoverErr != nil || !observed.Valid() || (b.Valid() && b != observed) {
@@ -119,6 +119,7 @@ func (s *Store) markRecoveryState(ctx context.Context, a Attempt, state, reason 
 		if r.Intent != "" || r.Receipt != "" || (r.State == state && r.RecoveryReason == reason) {
 			return nil
 		}
+		r.stopChanges.transition(r.State, state)
 		_, err := tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state=?,recovery_reason=? WHERE id=?"), state, reason, a.ErrandID)
 		return err
 	})

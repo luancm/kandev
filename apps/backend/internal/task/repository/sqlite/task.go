@@ -20,6 +20,7 @@ import (
 	"github.com/kandev/kandev/internal/agentctl/tracing"
 	internaldb "github.com/kandev/kandev/internal/db"
 	"github.com/kandev/kandev/internal/db/dialect"
+	"github.com/kandev/kandev/internal/errands/metrics"
 	"github.com/kandev/kandev/internal/orchestrator/messagequeue"
 	"github.com/kandev/kandev/internal/steptelemetry"
 	"github.com/kandev/kandev/internal/task/models"
@@ -4018,7 +4019,8 @@ func (r *Repository) deleteTaskWithVacatedStep(
 	if err := r.deleteTaskRowInTx(ctx, tx, id, expectedWorkspaceID); err != nil {
 		return "", err
 	}
-	if err := r.purgeTaskQueueInTx(ctx, tx, id, sessions, true); err != nil {
+	var changes metrics.WakeChanges
+	if err := r.purgeTaskQueueInTx(ctx, tx, id, sessions, true, &changes); err != nil {
 		return "", err
 	}
 	if err := r.purgeQueueSessionPoliciesInTx(ctx, tx, sessions); err != nil {
@@ -4027,6 +4029,7 @@ func (r *Repository) deleteTaskWithVacatedStep(
 	if err := tx.Commit(); err != nil {
 		return "", err
 	}
+	changes.Publish()
 	usageDeleted = true
 	r.notifyTaskQueuePurged(ctx, id)
 	return vacatedStepID, nil
@@ -5407,12 +5410,14 @@ func (r *Repository) ArchiveTask(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if err := r.purgeTaskQueueInTx(ctx, tx, id, sessions, false); err != nil {
+	var changes metrics.WakeChanges
+	if err := r.purgeTaskQueueInTx(ctx, tx, id, sessions, false, &changes); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	changes.Publish()
 	r.notifyTaskQueuePurged(ctx, id)
 	return nil
 }
@@ -5499,7 +5504,8 @@ func (r *Repository) ArchiveTaskExact(
 	if err != nil {
 		return false, err
 	}
-	if err := r.purgeTaskQueueInTx(ctx, tx, taskID, sessions, false); err != nil {
+	var changes metrics.WakeChanges
+	if err := r.purgeTaskQueueInTx(ctx, tx, taskID, sessions, false, &changes); err != nil {
 		return false, err
 	}
 	resultVersion := now.UTC().Format(time.RFC3339Nano)
@@ -5514,6 +5520,7 @@ func (r *Repository) ArchiveTaskExact(
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
+	changes.Publish()
 	r.notifyTaskQueuePurged(ctx, taskID)
 	return false, nil
 }
@@ -5623,12 +5630,14 @@ func (r *Repository) ArchiveTaskIfAutoArchiveEligible(
 	if err != nil {
 		return false, err
 	}
-	if err := r.purgeTaskQueueInTx(ctx, tx, id, sessions, false); err != nil {
+	var changes metrics.WakeChanges
+	if err := r.purgeTaskQueueInTx(ctx, tx, id, sessions, false, &changes); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
+	changes.Publish()
 	r.notifyTaskQueuePurged(ctx, id)
 	return true, nil
 }
@@ -5681,12 +5690,14 @@ func (r *Repository) archiveTaskIfActiveWithVacatedStep(
 	if err != nil {
 		return "", false, err
 	}
-	if err := r.purgeTaskQueueInTx(ctx, tx, id, sessions, false); err != nil {
+	var changes metrics.WakeChanges
+	if err := r.purgeTaskQueueInTx(ctx, tx, id, sessions, false, &changes); err != nil {
 		return "", false, err
 	}
 	if err := tx.Commit(); err != nil {
 		return "", false, err
 	}
+	changes.Publish()
 	r.notifyTaskQueuePurged(ctx, id)
 	return vacatedStepID, true, nil
 }
@@ -5761,6 +5772,7 @@ func (r *Repository) purgeTaskQueueInTx(
 	taskID string,
 	sessions []string,
 	deleteTask bool,
+	changes *metrics.WakeChanges,
 ) error {
 	if deleteTask {
 		for _, sessionID := range sessions {
@@ -5771,7 +5783,7 @@ func (r *Repository) purgeTaskQueueInTx(
 	}
 	r.notifyTaskQueuePurging(ctx, taskID)
 	if dialect.IsPostgres(r.db.DriverName()) {
-		return r.purgeTaskQueuePostgres(ctx, tx, taskID, sessions, deleteTask)
+		return r.purgeTaskQueuePostgres(ctx, tx, taskID, sessions, deleteTask, changes)
 	}
 	queuedIDs, err := r.archiveQueuedIDsOrNil(ctx, tx, taskID, deleteTask)
 	if err != nil {
@@ -5780,7 +5792,7 @@ func (r *Repository) purgeTaskQueueInTx(
 		}
 		return err
 	}
-	if _, err := messagequeue.PurgeTaskInTransaction(ctx, tx, r.db, taskID, sessions); err != nil {
+	if _, err := messagequeue.PurgeTaskInTransaction(ctx, tx, r.db, taskID, sessions, changes); err != nil {
 		if internaldb.IsMissingTableError(err) {
 			return nil
 		}
@@ -5802,6 +5814,7 @@ func (r *Repository) purgeTaskQueuePostgres(
 	taskID string,
 	sessions []string,
 	deleteTask bool,
+	changes *metrics.WakeChanges,
 ) error {
 	if _, err := tx.ExecContext(ctx, "SAVEPOINT purge_task_queue"); err != nil {
 		return err
@@ -5810,12 +5823,14 @@ func (r *Repository) purgeTaskQueuePostgres(
 	if err != nil {
 		return r.abortPurgeSavepoint(ctx, tx, err)
 	}
-	if _, err := messagequeue.PurgeTaskInTransaction(ctx, tx, r.db, taskID, sessions); err != nil {
+	staged := *changes
+	if _, err := messagequeue.PurgeTaskInTransaction(ctx, tx, r.db, taskID, sessions, &staged); err != nil {
 		return r.abortPurgeSavepoint(ctx, tx, err)
 	}
 	if _, err := tx.ExecContext(ctx, "RELEASE SAVEPOINT purge_task_queue"); err != nil {
 		return err
 	}
+	*changes = staged
 	if deleteTask {
 		return nil
 	}

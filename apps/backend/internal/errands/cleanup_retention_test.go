@@ -70,6 +70,11 @@ func TestErrandReleasesOutputAfterDeletedOrigin(t *testing.T) {
 // @covers AC-TASKS-ERRANDS-007.3
 func TestErrandCleanupRetainsUncertainWake(t *testing.T) {
 	withDatabases(t, func(t *testing.T, f *fixture) {
+		defer checkOutcome(t, "errand_return_total", "pending", 3)()
+		defer checkOutcome(t, "errand_return_total", "queued", 3)()
+		defer checkOutcome(t, "errand_return_total", "accepted", 1)()
+		defer checkOutcome(t, "errand_return_total", "unavailable", 1)()
+		defer checkOutcome(t, "errand_return_total", "uncertain", 1)()
 		ctx := t.Context()
 		writer := f.pool.Writer()
 		repo, err := messagequeue.NewSQLiteRepository(writer, f.pool.Reader())
@@ -189,6 +194,9 @@ func checkErrandQueuePurge(t *testing.T, f *fixture, mode string) {
 	}, 10)
 	require.NoError(t, err)
 
+	defer checkOutcome(t, "errand_return_total", "accepted", 1)()
+	defer checkOutcome(t, "errand_return_total", "unavailable", 1)()
+	defer checkOutcome(t, "errand_return_total", "uncertain", 1)()
 	tasks, err := taskrepo.NewWithDB(writer, f.pool.Reader(), logger.Default())
 	require.NoError(t, err)
 	switch mode {

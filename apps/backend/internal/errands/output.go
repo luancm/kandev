@@ -10,6 +10,7 @@ import (
 	"github.com/kandev/kandev/internal/agentctl/types"
 	"github.com/kandev/kandev/internal/agentctl/types/deliverylimits"
 	"github.com/kandev/kandev/internal/agentctl/types/streams"
+	"github.com/kandev/kandev/internal/errands/metrics"
 )
 
 func (s *Store) RecordFrame(ctx context.Context, a Attempt, event streams.AgentEvent) error {
@@ -46,7 +47,11 @@ func appendOwnedFrame(ctx context.Context, tx *sqlx.Tx, r record, a Attempt, seq
 		return nil
 	}
 	setup := attemptSetupFrame(event) && (r.Phase == phaseAllocating || r.Phase == phaseBound)
-	if seq != last+1 || (r.Phase != phaseStarting && !setup) {
+	if seq != last+1 {
+		metrics.ProjectionGap()
+		return ErrConflict
+	}
+	if r.Phase != phaseStarting && !setup {
 		return ErrConflict
 	}
 	if err := persistOutputFrame(ctx, tx, a, seq, frame); err != nil {

@@ -7,6 +7,7 @@ import (
 	agentctl "github.com/kandev/kandev/internal/agent/runtime/agentctl"
 	"github.com/kandev/kandev/internal/agentctl/types/streams"
 	"github.com/kandev/kandev/internal/errands"
+	"github.com/kandev/kandev/internal/errands/metrics"
 )
 
 func deliveryJournalSessionID(e *AgentExecution) string {
@@ -84,10 +85,14 @@ func validateErrandReplayRange(e *AgentExecution, status *agentctl.DeliveryStatu
 		}
 		return ErrDeliveryRecoveryBlocked
 	}
+	gapErr := validateRecoveredCursor(cursor, status.Stream)
+	if gapErr != nil {
+		metrics.ProjectionGap()
+	}
 	if status.Stream.HighWater > math.MaxInt64 || cursor > status.Stream.HighWater || status.Stream.Acknowledged > cursor {
 		return ErrDeliveryRecoveryBlocked
 	}
-	return validateRecoveredCursor(cursor, status.Stream)
+	return gapErr
 }
 
 func errandDescriptorReady(e *AgentExecution, status *agentctl.DeliveryStatus, cursor uint64) bool {

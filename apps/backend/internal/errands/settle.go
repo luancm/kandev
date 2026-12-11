@@ -17,7 +17,9 @@ func (s *Store) Cancel(ctx context.Context, o Origin, id string) (Detail, error)
 
 func (s *Store) cancel(ctx context.Context, access func(func(*sqlx.Tx, record) error) error) (Detail, error) {
 	var d Detail
+	var changes stopChanges
 	err := access(func(tx *sqlx.Tx, r record) error {
+		r.stopChanges = &changes
 		if err := cancelAttempt(ctx, tx, &r); err != nil {
 			return err
 		}
@@ -26,6 +28,7 @@ func (s *Store) cancel(ctx context.Context, access func(func(*sqlx.Tx, record) e
 		return err
 	})
 	if err == nil {
+		changes.publish()
 		err = s.barrier.Await(ctx)
 		if err == nil && d.Stop != nil {
 			s.signalReturn()
@@ -89,6 +92,7 @@ func settle(ctx context.Context, tx *sqlx.Tx, r *record, receipt StopReceipt) er
 	r.Receipt = string(body)
 	r.Phase = "settled"
 	r.ReturnState = "pending"
+	r.stopChanges.proof++
 	if _, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errand_attempts SET phase=?,stop_receipt=?,attached_environment=NULL WHERE id=?"), r.Phase, r.Receipt, r.ID); err != nil {
 		return err
 	}
@@ -131,6 +135,7 @@ func (s *Store) ConfirmStop(ctx context.Context, p StopReceipt) error {
 		}
 		if !p.confirmedEmpty() || p.Reason != reason || r.Boundary != string(boundary) {
 			uncertain = true
+			r.stopChanges.transition(r.State, stateStopUnconfirmed)
 			_, err = tx.ExecContext(ctx, tx.Rebind("UPDATE errands SET state='stop_unconfirmed',recovery_reason='writer_stop_unverified' WHERE id=?"), r.ErrandID)
 			return err
 		}

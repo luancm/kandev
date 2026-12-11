@@ -41,6 +41,7 @@ func (s *Store) Admit(ctx context.Context, o Origin, b Brief, qualify QualifyFun
 			return err
 		}
 		if fingerprint != digest(string(body)) {
+			starts.Add("conflict", 1)
 			return ErrConflict
 		}
 		prior.Replayed = true
@@ -51,6 +52,7 @@ func (s *Store) Admit(ctx context.Context, o Origin, b Brief, qualify QualifyFun
 		return Admission{}, err
 	}
 	if prior.Replayed {
+		starts.Add("replay", 1)
 		return prior, s.barrier.Await(ctx)
 	}
 	if qualify == nil {
