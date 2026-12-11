@@ -121,12 +121,23 @@ func (s *Store) awaitReturnDurability(ctx context.Context, log *logger.Logger) e
 
 func (s *Store) retireUnavailable(ctx context.Context, id string) error {
 	conn := s.pool.Writer()
-	_, err := conn.ExecContext(ctx, conn.Rebind(`UPDATE errand_returns SET state='unavailable' WHERE errand_id=? AND state='pending' AND NOT EXISTS(
+	tx, err := conn.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.ExecContext(ctx, tx.Rebind(`UPDATE errand_returns SET state='unavailable' WHERE errand_id=? AND state='pending' AND NOT EXISTS(
  SELECT 1 FROM errands e JOIN tasks t ON t.id=e.task_id AND t.workspace_id=e.workspace_id
  JOIN task_sessions s ON s.id=e.session_id AND s.task_id=t.id AND s.queue_incarnation_id=e.incarnation_id
  JOIN task_session_turns turn ON turn.id=e.origin_turn_id AND turn.task_session_id=s.id AND turn.task_id=t.id
  WHERE e.id=errand_returns.errand_id AND t.archived_at IS NULL AND s.state IN ('RUNNING','IDLE','WAITING_FOR_INPUT','STARTING'))`), id)
-	return err
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, tx.Rebind("DELETE FROM errands WHERE id IN ("+deletableErrands+" AND e.id=? AND o.state='unavailable')"), id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Resume only FIFO entries that still exist. Readiness rechecks incarnation,

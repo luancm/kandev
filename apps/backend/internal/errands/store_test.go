@@ -71,7 +71,7 @@ func reopenedPool(t *testing.T, raw *sql.DB, err error, driver string) *db.Pool 
 	return db.NewPool(c, c)
 }
 
-func newFixture(t *testing.T, conn *sqlx.DB) *fixture {
+func newFixture(t testing.TB, conn *sqlx.DB) *fixture {
 	t.Helper()
 	require.NoError(t, persistence.EnsureMetaTable(conn))
 	repo, err := sqlite.NewWithDB(conn, conn, logger.Default())
