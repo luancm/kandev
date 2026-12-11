@@ -13,19 +13,16 @@ owners:
 
 Owns task identity, metadata, relationships, documents, attachments, creation,
 launch queues, execution, workflows, completion, scheduling, process contracts,
-and [workspace discovery](requirements/workspace-search.md).
+[workspace discovery](requirements/workspace-search.md), and [errands](requirements/errands.md).
 
 Turn change sets bind repository intervals to policy, history, and transcript
 anchors. Workspaces own checkout identity; runtime owns executor access.
 
 ## Exclusions
 
-- Agent identity, permissions, and runtime profiles belong to the
-  [agent system](../agents).
-- Repository and worktree ownership belongs to the
-  [workspace system](../workspaces).
-- Office-specific autonomous agent identities and dashboards belong to the
-  [Office system](../office).
+- The [agent system](../agents) owns agent identity, permissions, and runtime profiles.
+- The [workspace system](../workspaces) owns repositories and worktrees.
+- The [Office system](../office) owns autonomous Office agent identities and dashboards.
 - Presentation-only behavior belongs to the [UI specifications](../ui).
 
 ## Specification map
