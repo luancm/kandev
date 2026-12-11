@@ -37,6 +37,7 @@ import (
 	"github.com/kandev/kandev/internal/credentialrefresh"
 	"github.com/kandev/kandev/internal/db"
 	editorservice "github.com/kandev/kandev/internal/editors/service"
+	"github.com/kandev/kandev/internal/errands"
 	"github.com/kandev/kandev/internal/events/bus"
 	"github.com/kandev/kandev/internal/gitcredentials"
 	"github.com/kandev/kandev/internal/github"
@@ -105,6 +106,10 @@ func provideServices(ctx context.Context, cfg *config.Config, log *logger.Logger
 	agentSettingsController.SetManagedRuntimeSelectionStore(managedRuntimeSelections)
 	agentSettingsController.SetRuntimeAutoUpdateStore(managedruntime.NewAutoUpdateStore(repos.SystemSettings))
 
+	errandStore, err := errands.NewStore(dbPool)
+	if err = recordRequiredStore(ctx, storeTracker, "errands", err); err != nil {
+		return nil, nil, err
+	}
 	core, err := initCoreTaskServices(ctx, cfg, repos, dbPool, eventBus, agentRegistry, storeTracker, log)
 	if err != nil {
 		return nil, nil, err
@@ -151,6 +156,7 @@ func provideServices(ctx context.Context, cfg *config.Config, log *logger.Logger
 	}
 
 	services := assembleServices(managedRuntimeSelections, core, providers, integrations, credentialRefresh)
+	services.Errands = errandStore
 	if services.Plugins != nil {
 		services.Plugins.SetSourceIssueController(pluginSourceIssueController{
 			tasks: services.Task, jira: services.Jira, linear: services.Linear,

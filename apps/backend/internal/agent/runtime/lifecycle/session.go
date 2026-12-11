@@ -327,7 +327,7 @@ func (sm *SessionManager) publishNegotiatedDeliveryMode(
 		peerDurable,
 		peerUnresolved,
 	)
-	if decision.Mode == DurableDeliveryBlocked {
+	if decision.Mode == DurableDeliveryBlocked || (execution != nil && execution.Owner.Kind == ExecutionOwnerErrand && decision.Mode != DurableDeliveryV1) {
 		return fmt.Errorf("durable delivery negotiation blocked: %s", decision.Reason)
 	}
 	if execution != nil {

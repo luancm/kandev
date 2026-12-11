@@ -16,6 +16,7 @@ import (
 )
 
 type preparedAgentEvent struct {
+	errandHandled       bool
 	event               agentctl.AgentEvent
 	durableEvent        *models.AgentDeliveryEvent
 	deliveryEffect      *models.AgentDeliveryEffect
@@ -70,6 +71,9 @@ func (sm *StreamManager) prepareAgentEventWithReceipt(
 	deferReceipt bool,
 	attempt *deliveryStartupAttempt,
 ) (preparedAgentEvent, error) {
+	if execution != nil && execution.Owner.Kind == ExecutionOwnerErrand {
+		return sm.prepareErrandFrame(ctx, execution, event, attempt)
+	}
 	if connectionScopedStartupControlEvent(event) {
 		return preparedLegacyAgentEvent(execution, event), nil
 	}

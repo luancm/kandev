@@ -52,7 +52,7 @@ func prepareMCPResolution(result *mcpconfig.EffectiveMCPResolution) *preparedMCP
 }
 
 func (m *Manager) prepareExecutionMCP(ctx context.Context, execution *AgentExecution, agentConfig agents.Agent) (*preparedMCPOperation, error) {
-	if execution == nil {
+	if execution == nil || execution.Owner.Kind == ExecutionOwnerErrand {
 		return &preparedMCPOperation{}, nil
 	}
 	if m.mcpResolver != nil && execution.WorkspaceID != "" {

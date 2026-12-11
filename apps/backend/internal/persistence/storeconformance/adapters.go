@@ -18,6 +18,7 @@ import (
 	"github.com/kandev/kandev/internal/db"
 	"github.com/kandev/kandev/internal/delivery"
 	editorstore "github.com/kandev/kandev/internal/editors/store"
+	"github.com/kandev/kandev/internal/errands"
 	"github.com/kandev/kandev/internal/github"
 	"github.com/kandev/kandev/internal/gitlab"
 	"github.com/kandev/kandev/internal/jira"
@@ -117,6 +118,7 @@ var schemaInitializers = map[string]testconformance.Scenario{
 	"plugin-user-state":         pluginUserStateSchema,
 	"plugin-command-receipts":   pluginCommandReceiptsSchema,
 	"plugin-source-issue-links": pluginSourceIssueLinksSchema,
+	"errands":                   errandSchema,
 	"canvas":                    canvasSchema,
 	"github":                    githubSchema,
 	"gitlab":                    gitlabSchema,
@@ -406,6 +408,17 @@ func pluginUserStateSchema(s testconformance.ScenarioContext) error {
 		return fmt.Errorf("plugin user state schema: %w", err)
 	}
 	return nil
+}
+
+func errandSchema(s testconformance.ScenarioContext) error {
+	if err := schemaMeta(s); err != nil {
+		return err
+	}
+	if err := taskSchema(s); err != nil {
+		return err
+	}
+	_, err := errands.NewStore(db.NewPool(s.DB, s.DB))
+	return err
 }
 
 func canvasSchema(s testconformance.ScenarioContext) error {

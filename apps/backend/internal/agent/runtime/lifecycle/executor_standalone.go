@@ -281,8 +281,10 @@ func buildStandaloneCreateInstanceRequest(
 		ID:                    req.InstanceID,
 		ScopedMCPRoutes:       true,
 		ErrandAttempt:         req.ErrandAttempt,
+		WriterAllocationToken: req.WriterAllocationToken,
+		ScopedInstanceAuth:    req.ErrandAttempt != nil || req.WriterAllocationToken != "",
 		WorkspacePath:         req.WorkspacePath,
-		AgentCommand:          "", // Agent command set via Configure endpoint
+		AgentCommand:          req.ProtectedCommand, // Ordinary launch configures the command after allocation.
 		Protocol:              req.Protocol,
 		CodexAppServerEnabled: req.CodexAppServerEnabled,
 		AgentType:             agentType,
@@ -422,6 +424,11 @@ func (r *StandaloneExecutor) CreateInstance(ctx context.Context, req *ExecutorCr
 		return nil, err
 	}
 	defer releaseControl()
+	if createReq.ScopedInstanceAuth {
+		if err := control.QualifyWriter(controlCtx, createReq.AgentCommand); err != nil {
+			return nil, err
+		}
+	}
 	if createReq.DurableJournalPath != "" {
 		adopted, resolveErr := r.reconcileRetainedStandaloneOwner(controlCtx, control, lease, req)
 		if resolveErr != nil {
@@ -449,14 +456,17 @@ func (r *StandaloneExecutor) CreateInstance(ctx context.Context, req *ExecutorCr
 	}
 
 	// Create agentctl client pointing to the instance port
+	if createReq.ScopedInstanceAuth != resp.ScopedInstanceAuth {
+		return nil, errors.New("standalone instance credential scope differs from allocation")
+	}
 	var client *agentctl.Client
 	if lease != nil {
 		client = lease.NewBoundInstanceClient(resp.Port, r.logger,
-			agentctl.WithExecutionID(resp.ID), agentctl.WithSessionID(req.SessionID),
+			agentctl.WithScopedInstanceAuth(resp.ScopedInstanceAuth), agentctl.WithExecutionID(resp.ID), agentctl.WithSessionID(req.SessionID),
 			agentctl.WithBuiltinMCPScopedRoutes(resp.ScopedMCPRoutes))
 	} else {
 		client = agentctl.NewClient(r.host, resp.Port, r.logger,
-			agentctl.WithExecutionID(resp.ID),
+			agentctl.WithScopedInstanceAuth(resp.ScopedInstanceAuth), agentctl.WithExecutionID(resp.ID),
 			agentctl.WithSessionID(req.SessionID),
 			agentctl.WithAuthToken(r.authToken),
 			agentctl.WithBuiltinMCPScopedRoutes(resp.ScopedMCPRoutes))

@@ -36,7 +36,7 @@ func TestCatalogSweepAssignmentIsCompleteAndNonOverlapping(t *testing.T) {
 	if repositories != 20 {
 		t.Errorf("stores.repositories claims %d catalog entries, want 20", repositories)
 	}
-	if services != 25 {
-		t.Errorf("stores.services claims %d catalog entries, want 25", services)
+	if services != 26 {
+		t.Errorf("stores.services claims %d catalog entries, want 26", services)
 	}
 }

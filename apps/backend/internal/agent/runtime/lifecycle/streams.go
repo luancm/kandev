@@ -13,6 +13,7 @@ import (
 	"github.com/kandev/kandev/internal/agentctl/journal"
 	"github.com/kandev/kandev/internal/agentctl/types/streams"
 	"github.com/kandev/kandev/internal/common/logger"
+	"github.com/kandev/kandev/internal/errands"
 	"github.com/kandev/kandev/internal/task/models"
 )
 
@@ -39,6 +40,7 @@ type StreamCallbacks struct {
 
 // StreamManager manages WebSocket streams to agent executions
 type StreamManager struct {
+	errandFrames                   *errands.Store
 	builtinActionResolver          BuiltinActionResolver
 	logger                         *logger.Logger
 	callbacks                      StreamCallbacks

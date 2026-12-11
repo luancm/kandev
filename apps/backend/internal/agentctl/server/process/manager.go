@@ -134,6 +134,7 @@ const processStderrDrainTimeout = time.Second
 
 // Manager manages the agent subprocess
 type Manager struct {
+	writer protectedWriter
 	// postedMessages pairs post_message_kandev calls with committed tool calls.
 	postedMessages            postedMessageBarrier
 	postedMessageClaimTimeout time.Duration
@@ -2568,6 +2569,9 @@ func (m *Manager) startWithGeneration(
 		return 0, err
 	}
 	defer release()
+	if m.cfg.ErrandAttempt != nil && m.cfg.WriterAllocationToken == "" {
+		return 0, errors.New("errand requires a qualified protected launch")
+	}
 	if m.passthrough.Live() {
 		return 0, fmt.Errorf("passthrough agent is already running")
 	}
@@ -2657,10 +2661,13 @@ func (m *Manager) startWithGeneration(
 		return 0, err
 	}
 
-	return m.startConfiguredProcess(options)
+	return m.startConfiguredProcess(ctx, options)
 }
 
-func (m *Manager) startConfiguredProcess(options *types.StartOptions) (uint64, error) {
+func (m *Manager) startConfiguredProcess(ctx context.Context, options *types.StartOptions) (uint64, error) {
+	if m.cfg.WriterAllocationToken != "" {
+		return m.startProtectedWriter(ctx)
+	}
 	// One-shot adapters manage their own subprocess per prompt.
 	// Skip process creation — the adapter spawns processes in Prompt().
 	if oneShotAdapter, ok := m.adapter.(adapter.OneShotAdapter); ok && oneShotAdapter.IsOneShot() {
@@ -2919,7 +2926,7 @@ func (m *Manager) buildAdapterConfig() error {
 		WorkDir:                    m.cfg.WorkDir,
 		ClaudeConfigDir:            claudeConfigDirFromLaunch(m.cfg.AgentType, m.cfg.AgentEnv, m.cfg.StripEnv),
 		AutoApprove:                m.adapterAutoApprove(),
-		DenyHostTools:              m.cfg.ErrandAttempt != nil,
+		DenyHostTools:              m.cfg.WriterAllocationToken != "" || m.cfg.ErrandAttempt != nil,
 		McpServers:                 mcpServers,
 		ProjectMCPDelivery:         projectDelivery.Clone(),
 		AgentID:                    m.cfg.AgentType, // From registry (e.g., "auggie", "amp", "claude-code")
@@ -3722,7 +3729,11 @@ func (m *Manager) createAdapter() error {
 	}
 
 	// Set the permission handler
-	adpt.SetPermissionHandler(m.handlePermissionRequest)
+	if m.cfg.ErrandAttempt != nil || m.cfg.WriterAllocationToken != "" {
+		adpt.SetPermissionHandler(m.handleErrandPermissionRequest)
+	} else {
+		adpt.SetPermissionHandler(m.handlePermissionRequest)
+	}
 	if setter, ok := adpt.(adapter.UserInputRequestHandlerSetter); ok {
 		setter.SetUserInputRequestHandler(m.userInputRequestHandler)
 	}
@@ -4158,6 +4169,9 @@ func (m *Manager) CopilotNativeSessionEventsActive() bool {
 
 // Stop stops the agent process
 func (m *Manager) Stop(ctx context.Context) error {
+	if m.cfg != nil && m.cfg.WriterAllocationToken != "" {
+		return m.StopForTeardown(ctx)
+	}
 	return m.stop(ctx)
 }
 
@@ -4186,6 +4200,9 @@ func (m *Manager) StopForTeardown(ctx context.Context) error {
 		// Late readers then fail with a typed closed-journal error, and cannot
 		// mistake shutdown for an empty successful replay.
 		return errors.Join(previewErr, fmt.Errorf("wait for process admission to drain: %w", err), m.closeDeliveryJournal())
+	}
+	if err := m.stopProtectedWriter(ctx); err != nil {
+		return err
 	}
 	stopErr := m.stop(ctx)
 	preparedErr := m.closePreparedRuntimeOwnersAfterTeardown()
@@ -5097,7 +5114,7 @@ func (m *Manager) handlePermissionRequest(ctx context.Context, req *adapter.Perm
 	// branch. Coordinator, managed-MCP, and blanket auto-approval would
 	// otherwise select an offered allow option, which is the user's answer.
 	switch {
-	case m.cfg.ErrandAttempt != nil:
+	case m.cfg.ErrandAttempt != nil || m.cfg.WriterAllocationToken != "":
 		// Forward the interaction to its owner to record a blocked candidate.
 	case req.HumanInput:
 		// Wait for the person. Nothing below may answer this request.
@@ -5127,7 +5144,7 @@ func (m *Manager) handlePermissionRequest(ctx context.Context, req *adapter.Perm
 	// only its allowlist above decides, and anything else waits for a person.
 	// A human question never takes any automatic approval at all.
 	var autoApproveOption *adapter.PermissionOption
-	if !req.HumanInput && m.cfg.ErrandAttempt == nil && m.cfg.McpMode != mcpmode.Coordinator {
+	if !req.HumanInput && m.cfg.ErrandAttempt == nil && m.cfg.WriterAllocationToken == "" && m.cfg.McpMode != mcpmode.Coordinator {
 		var response *adapter.PermissionResponse
 		if autoApproveOption, response = m.nonCoordinatorAutoApproval(req); response != nil {
 			return response, nil

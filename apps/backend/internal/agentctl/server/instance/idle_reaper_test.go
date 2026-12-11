@@ -203,3 +203,14 @@ func TestActivityMiddleware_Concurrent(t *testing.T) {
 	assert.Equal(t, int32(0), seenZero.Load(),
 		"no handler should ever observe a zero inflight counter while another request is mid-flight")
 }
+
+func TestProtectedWriterRetainsInstanceUntilRelease(t *testing.T) {
+	inst := &Instance{CreatedAt: time.Now().Add(-time.Hour), writerToken: "test-allocation"}
+	if inst.IsIdle(time.Now(), time.Second) {
+		t.Fatal("protected writer selected for unowned idle cleanup")
+	}
+	var manager Manager
+	if err := manager.ReclaimIdleInstance(t.Context(), inst); err != ErrInstanceBusy {
+		t.Fatalf("idle reclaim for protected writer: %v", err)
+	}
+}

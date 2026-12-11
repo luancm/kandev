@@ -21,6 +21,7 @@ import (
 	"github.com/kandev/kandev/internal/credentialrefresh"
 	editorservice "github.com/kandev/kandev/internal/editors/service"
 	editorstore "github.com/kandev/kandev/internal/editors/store"
+	"github.com/kandev/kandev/internal/errands"
 	"github.com/kandev/kandev/internal/executors/policy"
 	"github.com/kandev/kandev/internal/gitcredentials"
 	"github.com/kandev/kandev/internal/github"
@@ -165,6 +166,8 @@ type Services struct {
 	// plugins service itself is unavailable.
 	AgentConversations *taskservice.AgentConversationService
 	PluginsCleanup     func() error
+	Errands            *errands.Store
+
 	// Canvas is the gated lifecycle service for agent-authored plugin web
 	// applications. It is nil while features.canvases is disabled.
 	Canvas *canvasservice.Service

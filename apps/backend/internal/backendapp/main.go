@@ -740,6 +740,10 @@ func startAgentInfrastructure(
 	}
 	lifecycleMgr.SetExecutionPolicy(services.ExecutionPolicy)
 	lifecycleMgr.SetAgentDeliveryRepository(repos.Task)
+	if services.Errands != nil {
+		lifecycleMgr.SetErrandFrameStore(services.Errands)
+		services.Task.SetErrandCleanupFence(services.Errands.FenceTaskCleanup)
+	}
 	if services.GitHub != nil {
 		lifecycleMgr.SetCopilotAppGrantResolver(copilotAppGrantResolverAdapter{github: services.GitHub})
 	}
@@ -1625,6 +1629,10 @@ func startGatewayAndServe(
 		return false
 	}
 	log.Info("Orchestrator initialized")
+	if queue := orchestratorSvc.GetMessageQueue(); queue != nil && services.Errands != nil {
+		addCleanup(services.Errands.StartReturns(ctx, queue, orchestratorSvc.NotifyQueuedUserPrompt, log))
+		addCleanup(services.Errands.StartWorkers(ctx, lifecycleMgr, log))
+	}
 
 	// ============================================
 	// OFFICE FEATURES + GLOBAL RUN SCHEDULING

@@ -740,6 +740,8 @@ type RemoteInstanceRefresher interface {
 // ExecutorCreateRequest contains parameters for creating an agentctl instance.
 type ExecutorCreateRequest struct {
 	workspaceSlotInventoryVersion time.Time
+	ProtectedCommand              string
+	WriterAllocationToken         string
 	ErrandAttempt                 *agentctltypes.ErrandAttempt
 	PreferACPV2                   bool
 

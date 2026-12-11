@@ -16,7 +16,7 @@ func TestStoreCatalogCompleteness(t *testing.T) {
 func TestAdapterIDsMatchExpectedCatalogSet(t *testing.T) {
 	want := map[string]struct{}{
 		"agent-settings": {}, "analytics": {}, "auth": {}, "auth-hostnames": {}, "automation": {},
-		"canvas": {}, "coordinator": {}, "delivery": {}, "editor": {},
+		"canvas": {}, "coordinator": {}, "delivery": {}, "editor": {}, "errands": {},
 		"github": {}, "gitlab": {}, "jira": {}, "linear": {}, "message-queue": {},
 		"notification": {}, "office": {}, "office-config-sync": {}, "organization-units": {},
 		"organizations": {}, "plugin-command-receipts": {}, "plugin-source-issue-links": {},
@@ -60,6 +60,13 @@ func TestOwnerBehaviorCoverage(t *testing.T) {
 		behavior, ok := ownerBehaviors[descriptor.ID]
 		if !ok {
 			t.Errorf("store %q has no owning API behavior", descriptor.ID)
+			continue
+		}
+		if behavior.lifecycle != nil {
+			sc := behavior.lifecycle()
+			if sc.CRUD == nil || len(sc.Capabilities) != len(descriptor.Capabilities) {
+				t.Errorf("incomplete lifecycle scenarios for %q", descriptor.ID)
+			}
 			continue
 		}
 		if len(behavior.actions) == 0 {

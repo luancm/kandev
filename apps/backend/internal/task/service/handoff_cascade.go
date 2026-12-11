@@ -1178,6 +1178,13 @@ func (s *HandoffService) transferWorkspaceGroupEnvironmentOwnership(
 	if newOwner == "" {
 		return nil, fmt.Errorf("preserve workspace group %s: no surviving member can own environment %s", group.ID, env.ID)
 	}
+	if fence, ok := s.resourceCleaner.(interface {
+		fenceErrandWriters(context.Context, string) error
+	}); ok {
+		if err := fence.fenceErrandWriters(ctx, env.TaskID); err != nil {
+			return nil, err
+		}
+	}
 	if err := environments.TransferTaskEnvironmentOwnership(
 		ctx, env.ID, env.TaskID, env.OwnershipGeneration, newOwner,
 	); err != nil {

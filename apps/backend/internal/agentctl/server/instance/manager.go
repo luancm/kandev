@@ -159,8 +159,8 @@ func (m *Manager) CreateInstance(ctx context.Context, req *CreateRequest) (*Crea
 	if req == nil {
 		return nil, errors.New("create instance request is required")
 	}
-	if req.ErrandAttempt != nil {
-		return nil, errors.New("errand writer containment is unavailable")
+	if err := validateWriterCreate(req); err != nil {
+		return nil, err
 	}
 	protocol := req.Protocol
 	if protocol == "" {
@@ -366,6 +366,7 @@ func (m *Manager) startInstance(ctx context.Context, admission *createAdmission,
 
 	// Create instance up-front so the activity middleware can reference it.
 	inst := &Instance{
+		writerToken:        instanceCfg.WriterAllocationToken,
 		ID:                 id,
 		ScopedMCPRoutes:    instanceCfg.ScopedMCPRoutes,
 		ScopedInstanceAuth: instanceCfg.ScopedInstanceAuth,
@@ -380,6 +381,9 @@ func (m *Manager) startInstance(ctx context.Context, admission *createAdmission,
 		TaskID:             req.TaskID,
 		manager:            procMgr,
 		listenerDone:       make(chan struct{}),
+	}
+	if instanceCfg.ErrandAttempt != nil {
+		inst.writerAttempt = instanceCfg.ErrandAttempt.AttemptID
 	}
 	inst.MarkActivity()
 
@@ -429,6 +433,7 @@ func (m *Manager) buildInstanceOverrides(id string, req *CreateRequest, agentCmd
 	return &config.InstanceOverrides{
 		InstanceID:                   id,
 		ErrandAttempt:                req.ErrandAttempt,
+		WriterAllocationToken:        req.WriterAllocationToken,
 		ScopedMCPRoutes:              req.ScopedMCPRoutes,
 		ScopedInstanceAuth:           req.ScopedInstanceAuth,
 		Protocol:                     agent.Protocol(req.Protocol),
@@ -725,6 +730,9 @@ func (m *Manager) stopInstance(ctx context.Context, id string, inst *Instance) e
 
 // ReclaimIdleInstance stops only the observed instance after closing idle admission.
 func (m *Manager) ReclaimIdleInstance(ctx context.Context, inst *Instance) error {
+	if inst.HasProtectedWriter() {
+		return ErrInstanceBusy
+	}
 	return m.stopInstanceWithAdmission(ctx, inst.ID, inst, true)
 }
 
@@ -800,6 +808,9 @@ func (m *Manager) inspectStopTarget(id string, inst *Instance) (bool, bool, erro
 	if current != inst {
 		return false, false, fmt.Errorf("instance %s not found", id)
 	}
+	if alreadyStopped && inst.HasProtectedWriter() {
+		return false, true, nil
+	}
 	inst.statusMu.RLock()
 	stopping := inst.Status == "stopping"
 	inst.statusMu.RUnlock()
@@ -843,7 +854,11 @@ func (m *Manager) releaseStoppedInstance(id string, inst *Instance) {
 		m.portAlloc.Release(inst.lease)
 		inst.portReleased = true
 	}
-	delete(m.instances, id)
+	if inst.writerToken == "" {
+		delete(m.instances, id)
+	} else {
+		inst.setStatus("stopped")
+	}
 	m.mu.Unlock()
 
 	m.logger.Info("StopInstance completed",

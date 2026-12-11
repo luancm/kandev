@@ -82,6 +82,7 @@ type queueAdmissionStore interface {
 //nolint:funlen // The catalog-to-owner mapping is deliberately explicit.
 func buildOwnerBehaviors() map[string]ownerBehavior {
 	behaviors := map[string]ownerBehavior{
+		"errands":     {lifecycle: errandScenarios},
 		"schema-meta": {actions: []apiAction{metaAction()}},
 		"task": {actions: []apiAction{
 			standardAction(reflectedSpec{

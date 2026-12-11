@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kandev/kandev/internal/agentctl/types/instanceauth"
 	"io"
 	"net"
 	"net/http"
@@ -38,6 +39,7 @@ type Client struct {
 	// It has a much longer timeout (5 minutes) to accommodate LLM API calls.
 	longRunningHTTPClient  *http.Client
 	logger                 *logger.Logger
+	scopedInstanceAuth     bool
 	executionID            string
 	sessionID              string
 	authToken              string // shared secret for Bearer auth
@@ -235,6 +237,10 @@ func cloneSessionModelState(state *streams.SessionModelState) *streams.SessionMo
 type ClientOption func(*Client)
 
 // WithExecutionID sets the execution ID used for tracing spans.
+func WithScopedInstanceAuth(enabled bool) ClientOption {
+	return func(c *Client) { c.scopedInstanceAuth = enabled }
+}
+
 func WithExecutionID(id string) ClientOption {
 	return func(c *Client) {
 		c.executionID = id
@@ -347,6 +353,9 @@ func newClient(baseURL string, log *logger.Logger, opts ...ClientOption) *Client
 	}
 	for _, opt := range opts {
 		opt(c)
+	}
+	if c.scopedInstanceAuth {
+		c.authToken = instanceauth.Derive(c.authToken, c.executionID)
 	}
 	// Install auth transport after options are applied so WithAuthToken takes effect.
 	if c.authToken != "" {

@@ -21,6 +21,7 @@ import (
 	"github.com/kandev/kandev/internal/common/constants"
 	"github.com/kandev/kandev/internal/common/logger"
 	"github.com/kandev/kandev/internal/coordinator"
+	"github.com/kandev/kandev/internal/errands"
 	"github.com/kandev/kandev/internal/events"
 	"github.com/kandev/kandev/internal/events/bus"
 	mcpscope "github.com/kandev/kandev/internal/mcp/scope"
@@ -313,6 +314,8 @@ type AgentProfileVerifier interface {
 
 // Handlers provides MCP WebSocket handlers.
 type Handlers struct {
+	errandQualifier        errands.QualifyFunc
+	errands                *errands.Store
 	automationCreator      AutomationCreator
 	automationPluginTools  AutomationPluginTools
 	taskSvc                *service.Service
@@ -623,6 +626,10 @@ func (h *Handlers) registerTaskReadHandlers(d *guardedMCPDispatcher) {
 	d.RegisterFunc(ws.ActionMCPGetTaskMRAutomation, h.handleGetTaskMRAutomation)
 	d.RegisterFunc(ws.ActionMCPUpdateTaskMRAutomation, h.handleUpdateTaskMRAutomation)
 	d.RegisterFunc(ws.ActionMCPGetTaskConversation, h.handleGetTaskConversation)
+	d.RegisterFunc(ws.ActionMCPStartErrand, h.parentErrand)
+	d.RegisterFunc(ws.ActionMCPGetErrand, h.parentErrand)
+	d.RegisterFunc(ws.ActionMCPCancelErrand, h.parentErrand)
+	d.RegisterFunc(ws.ActionMCPCompleteErrand, h.completeErrand)
 	d.RegisterFunc(ws.ActionMCPGetTaskMessageOperation, h.handleGetTaskMessageOperation)
 	d.RegisterFunc(ws.ActionMCPGetTaskMessageStatus, h.handleExternalGetTaskMessageStatus)
 	d.RegisterFunc(ws.ActionMCPListTaskSessions, h.handleListTaskSessions)

@@ -38,6 +38,8 @@ type processManager interface {
 // Instance represents a single agent instance running as a subprocess.
 // Each instance has its own process manager, HTTP server, and configuration.
 type Instance struct {
+	writerToken   string
+	writerAttempt string
 	// ID is the unique identifier for this instance
 	ID string
 
@@ -124,7 +126,7 @@ func (i *Instance) LastActivity() time.Time {
 // An instance with any in-flight HTTP request (notably an open WebSocket
 // stream) is never considered idle.
 func (i *Instance) IsIdle(now time.Time, timeout time.Duration) bool {
-	if i.inflightRequests.Load() > 0 {
+	if i.HasProtectedWriter() || i.inflightRequests.Load() > 0 {
 		return false
 	}
 	last := i.LastActivity()
@@ -155,7 +157,8 @@ type McpServerConfig struct {
 
 // CreateRequest contains the parameters for creating a new agent instance.
 type CreateRequest struct {
-	ErrandAttempt *agentctltypes.ErrandAttempt `json:"errand_attempt,omitempty"`
+	WriterAllocationToken string                       `json:"writer_allocation_token,omitempty"`
+	ErrandAttempt         *agentctltypes.ErrandAttempt `json:"errand_attempt,omitempty"`
 	// ID is an optional identifier for the instance. If empty, one will be generated.
 	ID string `json:"id,omitempty"`
 

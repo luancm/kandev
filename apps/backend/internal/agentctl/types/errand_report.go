@@ -18,7 +18,11 @@ type ErrandReport struct {
 
 func (r ErrandReport) Validate() error {
 	switch r.Outcome {
-	case "succeeded", "failed":
+	case "succeeded":
+		if strings.TrimSpace(strings.Join(r.Evidence, " ")) == "" {
+			return errors.New("a successful report requires evidence")
+		}
+	case "failed":
 	case "blocked":
 		if strings.TrimSpace(r.DecisionNeeded) == "" {
 			return errors.New("a blocked report requires a decision")

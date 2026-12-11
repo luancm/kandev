@@ -7,3 +7,7 @@ type ErrandAttempt struct {
 	SubmissionID    string `json:"submission_id"`
 	AllocationToken string `json:"allocation_token"`
 }
+
+func (a ErrandAttempt) Valid() bool {
+	return a.AllocationToken != "" && a.SubmissionID != "" && a.ErrandID != "" && a.AttemptID != ""
+}

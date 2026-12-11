@@ -2180,6 +2180,9 @@ func (m *Manager) Launch(ctx context.Context, req *LaunchRequest) (*AgentExecuti
 	if req == nil {
 		return nil, errors.New("launch request is required")
 	}
+	if req.Owner.Kind == ExecutionOwnerErrand {
+		return m.launchErrand(ctx, req)
+	}
 	ctx = m.launchSecretContext(ctx, req)
 	if err := m.CheckExecutionPolicy(launchPolicyType(req)); err != nil {
 		return nil, err
@@ -2834,8 +2837,11 @@ func (m *Manager) launchInternal(ctx context.Context, req *LaunchRequest) (*Agen
 
 func (m *Manager) admitExecutionOwner(ctx context.Context, req *LaunchRequest) error {
 	if req != nil && req.Owner.Kind == ExecutionOwnerErrand {
-		// Owner admission cannot attest the standalone executor's checkout writers.
-		return errors.New("errand writer containment is unavailable")
+		a, ok := req.OwnerAdmission.(*errandAdmission)
+		if !ok || a == nil || m.streamManager.errandFrames == nil || a.store != m.streamManager.errandFrames {
+			return errWriterContainment
+		}
+		return a.AdmitExecution(ctx, req.Owner)
 	}
 	if req == nil || req.Owner.Kind != ExecutionOwnerRun {
 		return nil
@@ -2853,6 +2859,9 @@ func (m *Manager) admitExecutionOwner(ctx context.Context, req *LaunchRequest) e
 func executionOwnerKind(execution *AgentExecution) ExecutionOwnerKind {
 	if execution == nil {
 		return ""
+	}
+	if execution.Owner.Kind == ExecutionOwnerErrand {
+		return ExecutionOwnerErrand
 	}
 	if execution.RunID != "" || execution.RunSessionID != "" {
 		return ExecutionOwnerRun
@@ -3108,7 +3117,10 @@ func (m *Manager) registerAndPublishExecution(
 				AgentProfileID: execution.OfficeAgentProfileID,
 			},
 		}
-		if ownerReq.Owner.Kind == ExecutionOwnerRun {
+		if execution.Owner.Kind == ExecutionOwnerErrand {
+			ownerReq.Owner = execution.Owner
+		}
+		if ownerReq.Owner.Kind == ExecutionOwnerRun || ownerReq.Owner.Kind == ExecutionOwnerErrand {
 			if err := m.admitExecutionOwner(ctx, ownerReq); err != nil {
 				m.rollbackLaunchExecution(ctx, rt, execInstance, execution, "owner admission failed")
 				return err

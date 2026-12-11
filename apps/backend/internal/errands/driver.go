@@ -1,0 +1,73 @@
+package errands
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/jmoiron/sqlx"
+
+	"github.com/kandev/kandev/internal/agentctl/types"
+)
+
+type WriterControl interface {
+	StopWriter(context.Context, string, string) (types.WriterStatus, error)
+	ReleaseWriter(context.Context, string, string, types.WriterBoundary) error
+}
+
+// StopWriter uses the durable attempt to select the runtime target. Release of
+// the retained handle follows successful commit and durability acknowledgment.
+func (s *Store) StopWriter(ctx context.Context, a Attempt, c WriterControl) error {
+	var saved StopReceipt
+	var released bool
+	reason := "report"
+	err := s.worker(ctx, a.ErrandID, a.ID, a.ExecutionID, a.Token, func(_ *sqlx.Tx, r record) error {
+		if r.Receipt != "" {
+			released = r.Phase == "released"
+			return json.Unmarshal([]byte(r.Receipt), &saved)
+		}
+		if r.Intent == "" || r.Boundary == "" {
+			return ErrConflict
+		}
+		if r.Intent == outcomeCancelled {
+			reason = "cancel"
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if released || saved.Class == "no_allocation" {
+		return nil
+	}
+	if saved.confirmedEmpty() {
+		return s.releaseStopped(ctx, a, c, saved.Boundary)
+	}
+
+	status, stopErr := c.StopWriter(ctx, a.ExecutionID, a.Token)
+	receipt := StopReceipt{ErrandID: a.ErrandID, AttemptID: a.ID, ExecutionID: a.ExecutionID, Token: a.Token, Reason: reason}
+	if stopErr == nil && status.Stopped && status.AttemptID == a.ID && status.ExecutionID == a.ExecutionID && status.AllocationToken == a.Token {
+		receipt.Class = "linux_cgroup_v2"
+		receipt.Boundary = status.Boundary
+		receipt.PlacementClosed = status.PlacementClosed
+		receipt.StartsDrained = status.StartsDrained
+		receipt.Empty = status.Empty
+	}
+	if err := s.ConfirmStop(ctx, receipt); err != nil {
+		return errors.Join(stopErr, err)
+	}
+	return s.releaseStopped(ctx, a, c, receipt.Boundary)
+}
+
+func (s *Store) releaseStopped(ctx context.Context, a Attempt, c WriterControl, boundary Boundary) error {
+	if err := c.ReleaseWriter(ctx, a.ExecutionID, a.Token, boundary); err != nil {
+		return err
+	}
+	return s.worker(ctx, a.ErrandID, a.ID, a.ExecutionID, a.Token, func(tx *sqlx.Tx, r record) error {
+		if r.Receipt == "" {
+			return ErrUnconfirmed
+		}
+		_, err := tx.ExecContext(ctx, tx.Rebind("UPDATE errand_attempts SET phase='released' WHERE id=? AND phase='settled'"), a.ID)
+		return err
+	})
+}
