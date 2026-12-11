@@ -1,6 +1,6 @@
 # ADR-2026-11-26-independent-errand-runtime-owner: Independent workers attached to task environments
 
-**Status:** proposed
+**Status:** accepted
 **Date:** 2026-11-26
 **Area:** backend, protocol, frontend
 
@@ -10,7 +10,7 @@ An errand is one brief and one report, while an additional task session is an in
 
 At canonical upstream `da5492db9ae2e24188a3cc4583cb721c5ce322b8`, Office establishes an independent runtime owner, but its admission and recovery assume Office records and an empty task affiliation. Task environment attachment, durable event admission, and runtime journal identity also retain task-session assumptions. Reusing Office unchanged or inventing a task-session ID would conceal rather than resolve those contracts.
 
-## Proposed decision
+## Decision
 
 Give errands their own durable records and a typed runtime owner. Carry task affiliation and a generation-fenced attach-only checkout reference separately from task-session identity. The task remains the checkout's cleanup authority; the errand owns its exact worker process, output, submission, and return obligation.
 
@@ -18,7 +18,7 @@ Use the existing runtime launch protocol, agentctl journal protocol, standalone 
 
 Persist an immutable terminal payload and return obligation together. Return through the shared FIFO as a service-owned, non-coalescing managed input pinned to the initiating task-session incarnation. Do not impersonate the parent to use the peer-message send-operation store.
 
-This is a recommendation for design review. Acceptance depends on the first Host Worktree slice proving dirty-checkout attachment, isolated output, one reliable return, and exact-worker stop while the parent and sibling remain usable. If the slice requires a hidden task-session row or shared-environment teardown, stop and revisit this record before proceeding.
+The [Host Worktree qualification](../plans/errands-v1/task-01-host-worktree.md#results) demonstrated a dirty-checkout edit, isolated worker output and one return at the initiating session. A separate cancellation stopped the worker while the parent and sibling continued editing. The [Linux containment decision](2026-12-03-linux-errand-writer-containment.md) describes the qualified single-user host and its trust boundary.
 
 ## Consequences
 

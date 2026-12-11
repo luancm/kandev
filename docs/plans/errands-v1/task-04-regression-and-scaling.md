@@ -1,7 +1,7 @@
 ---
 id: "04-regression-and-scaling"
 title: "Verify upgrades, ordinary paths and bounded history"
-status: blocked
+status: implemented
 wave: 5
 depends_on:
   - "02-recovery-and-return"
@@ -117,7 +117,7 @@ The original host build and its isolated retry both terminated with exit 143 in 
 
 The live Codex ACP 2.12.1 qualification used bundled Codex CLI 0.172.0 with `gpt-6.1-sol` over ACP stdio on Linux 7.0.12-1-pve x86_64 with cgroup v2. It passed in 273.75 seconds. Worker/parent/sibling files measured 152/120/332 bytes at confirmed stop and 152/136/348 two seconds later. The assigned edit, unrelated dirty bytes, and exact-origin report and admission IDs survived the backend restart. The independent fixture for unavailable placement refused the errand with zero instance starts and still admitted an ordinary task session. See `../evidence/wo04/provider-final.log`.
 
-The full two-store Errand suite passed in 94.243 seconds and store conformance passed in 212.232 seconds, including the previous-stable fixture and required store catalog. Shared delivery retention sources are outside this diff. See `../evidence/wo04/conformance-dual.log`.
+The full two-store Errand suite passed in 94.243 seconds and store conformance passed in 212.232 seconds, including the previous-stable fixture and required store catalog. The shared delivery descriptor validates the journal owner for an errand attempt. Ordinary delivery-prefix retention rules are unchanged. See `../evidence/wo04/conformance-dual.log`.
 
 ### Final integrated rerun
 
@@ -136,7 +136,7 @@ The table uses SQLite 3.51.1, PostgreSQL 16.16, and local Chromium. The SQL key 
 | 10,000 | 50 | 51 / 50 | 1,050 | 4,145 | 4,045 | 50 / 1,050 | 1.28 ms / 3.40 ms | 1.8 ms |
 | 10,000 | 200 | 201 / 200 | 4,200 | 16,398 | 15,998 | 200 / 4,200 | 3.35 ms / 8.41 ms | 2.6 ms |
 
-### Review disposition
+### Review findings at `15438ab6f8`
 
 The fresh review used `15438ab6f86d7f6972f2e3c1c3247e50198855c3` and the same pinned upstream comparison. The mixed two-record page fixture interleaves visible escaped text and oversized control frames. Both stores returned 3, 3, and 2 sequence keys including lookahead, and each page displayed one item. The cursors advanced to the next visible item and exhausted the stream. Serialized pages used 182, 182, and 90 bytes in each store.
 
@@ -146,7 +146,7 @@ The two-store deletion probe admitted an Errand report and deleted the task befo
 
 The accepted Linux ADR's current eligibility wording matches the final single-profile admission and placement-refusal results. Reproduction commands and logs for the three findings are in `../evidence/wo04/handoff.md`. The parent owns routing and integration.
 
-### Integrated correction review
+### Integrated verification
 
 The clean runtime revision `e24c68efc2e7d19ce4d41496f6efd5f5f2d83f39` closes the three findings above. Review used the same fetched upstream pin `ba954d7853906ad8e395da93dc39542da7e4063d` and actual comparison merge base `1c95f0d8871a964ac44a1b148577cbb1c6cfc0a4`. No PR merge base is available.
 
@@ -156,7 +156,7 @@ The clean runtime revision `e24c68efc2e7d19ce4d41496f6efd5f5f2d83f39` closes the
 - The ordinary repository comparison ran again on this runtime revision and the pinned merge base. Both stores matched at 2/2/1 statements and 1,018/1,687/351 serialized bytes for tabs, summary observations and task detail. The payload hashes and query plans also matched. The earlier full SQLite boot comparison recorded 73 statements and 7,145 bytes on each ref.
 - Codex ACP 2.12.1, CLI 0.172.0 and `gpt-6.1-sol` passed again in 283.61 seconds on the qualified Linux x86-64 host with cgroup v2. At stop and two seconds later, the worker stayed at 154 bytes while parent/sibling advanced from 128/314 to 144/330. The original report and admission IDs survived restart. A host without protected writer placement refused before allocation and still admitted an ordinary session. The accepted Linux ADR and public eligibility wording match those results.
 
-The cumulative review remains blocked. The separate originating-agent output query still materializes its canonical source frame within SQLite while it holds the writer. On vendored 3.51.1, reading 8,193 bytes from a 1,000,000-byte frame allocated 1,000,012 bytes. The task and agent pagination paths also issue individual payload reads per frame. The planned originating-session list tool and outcome counters are absent. These findings are routed to the parent for disposition. The Docker-dependent frozen PostgreSQL dump/restore check remains unavailable here. The native PostgreSQL upgrade, restart and MVCC checks passed.
+Review at `e24c68efc2` found that SQLite allocated 1,000,012 bytes to return 8,193 bytes from a canonical frame. Both output paths issued per-frame payload queries. The origin list and outcome counters also needed implementation. Native PostgreSQL upgrade, restart and MVCC checks passed. The separate frozen-binary dump/restore harness requires Docker, which was unavailable.
 
 From the WO04 workspace at the verified runtime revision, the task-local reproduction commands are:
 
@@ -168,3 +168,15 @@ bash ../evidence/wo04/verify-scope bash ../evidence/wo04/review-agent-frame-sour
 ```
 
 The scripts use the shared verification lock and an isolated resource cap. Logs, exact invoked commands and build digests are recorded in `../evidence/wo04/handoff.md`.
+
+### Final combined qualification
+
+The delivery branch integrated the origin list from `80c433a160`, outcome counters from `46e25317ab` and bounded output paging from `5a52031371` at `c542f47ab1dd9ad8d94146c516d71d47e6c95e75`. On the paging correction, SQLite’s largest measured raw chunk allocation was 8,204 bytes for 40 KB and 1 MB canonical frames. Both SQLite and PostgreSQL needed three output statements per route for pages of 50 and 200 rows. PostgreSQL used exact-key lookups. The parent reran authentication and cursor replay, the MCP tool catalog, counter transitions, journal gaps and deletion receipts after integrating the corresponding changes.
+
+On the combined tree the merge-sensitive race suite passed on SQLite and PostgreSQL, as did traced paging, queue purge, MCP and HTTP checks, and SQL guard. The production backend reported the exact combined commit. An initial build-wrapper provenance check exited nonzero after compiling the binaries. The separate provenance check verified the embedded revision and artifact digests. Both databases returned HTTP 200 on first boot and after restart. Strict Chromium passed 23/23, and mobile Chrome passed 9/9.
+
+The first live run on that build completed both the edit and cancellation. The worker stayed at 126 bytes over the two-second observation, while the parent advanced from 102 to 118 bytes and its sibling from 288 to 304. Both return receipts were present. The test timed out waiting for an ordinary control turn to finish before restarting the backend. That run supplies no post-restart readback.
+
+A fresh fixture on the same binaries passed the full provider test in 269.66 seconds. With the worker stopped at 170 bytes, parent and sibling output advanced from 134 and 332 bytes to 150 and 348. The backend restarted and both original canonical message IDs, admission IDs and stop receipts matched. The initiating session retrieved the cancelled and succeeded states. The fixture ended with exactly two ordinary sessions. The placement refusal control and final backend and web artifact digest checks passed.
+
+The comparison for ordinary queries uses `1c95f0d8871a964ac44a1b148577cbb1c6cfc0a4`. A separate Git trial merge against fetched upstream `dcdb90bae7830b7ca693d931c4ad89ff98ce2736` completed without conflicts. The final acceptance runs used the pinned delivery source above. The Docker-dependent frozen-binary PostgreSQL dump/restore harness was skipped. Native PostgreSQL populated upgrade, rollback, replay, production boot and restart all passed.

@@ -1,6 +1,6 @@
 ---
 created: 2026-11-26
-status: draft
+status: implemented
 requirements:
   - REQ-TASKS-ERRANDS-001
   - REQ-TASKS-ERRANDS-002
@@ -18,19 +18,21 @@ legacy_specs: []
 
 ## Overview
 
-Deliver one parent-issued brief in the task's existing checkout, independently inspectable and cancellable, with one evidenced return to the exact originating session. The first contribution supports one qualified Codex ACP profile on Host Worktree. The parent integrates the four work orders onto one feature branch. See the [requirements](../../specs/tasks/requirements/errands.md), [design](../../specs/tasks/system-design/errands.md) and [proposed ownership ADR](../../decisions/2026-11-26-independent-errand-runtime-owner.md).
+Deliver one parent-issued brief in the task's existing checkout, independently inspectable and cancellable, with one evidenced return to the exact originating session. The first contribution supports one qualified Codex ACP profile on Host Worktree. The parent integrates the four work orders onto one feature branch. See the [requirements](../../specs/tasks/requirements/errands.md), [design](../../specs/tasks/system-design/errands.md) and [ownership ADR](../../decisions/2026-11-26-independent-errand-runtime-owner.md).
 
-**Current gate (December 10).** The single-user MVP trusts same-account peers to leave the worker service alone. The shared runtime owns verified stop. A disposable worker service on this host contained the real Codex ACP bridge and its shell writer. Stopping that service emptied the same retained slice while the two outside shell controls kept writing. Order 01 resumes from `41947b8ec3` to qualify the configured tool set and exercise the public workflow with real sessions and durable records. 03a stays queued until 01 proves that Cancel empties that group while other sessions keep editing and the parent integrates the verified change. [Linux containment decision](../../decisions/2026-12-03-linux-errand-writer-containment.md) · [Qualification procedure](task-01-host-worktree.md#linux-qualification)
+**Delivery status.** All five local handoffs are integrated. The combined production source at `c542f47ab1` passed the two-store, desktop, phone and live Codex qualification, including original-session readback after restart. [Final verification and limitations](task-04-regression-and-scaling.md#final-combined-qualification)
+
+**Verified scope.** A parent started an errand in its dirty Host Worktree, received one report and continued editing. In a separate cancellation run the worker stopped while the parent and sibling kept writing. This qualifies the single-user Linux host and concrete Codex ACP profile described in the [Linux containment decision](../../decisions/2026-12-03-linux-errand-writer-containment.md). The [integrated verification results](task-04-regression-and-scaling.md#integrated-verification) cover recovery, database upgrades, desktop and phone interaction, and bounded history.
 
 **Done means:** a real Host Worktree worker uses tools in a dirty checkout, emits no ordinary session output, returns once, and stops its writers without stopping its parent/sibling; recovery, desktop/phone entry, populated database upgrades, and fixed-page history measurements then pass. **Not doing:** manual or nested launch, follow-up conversations, isolated patches, automatic commits/PRs, or other executors.
 
 | Decision | Status | Recommendation and reason |
 | --- | --- | --- |
 | Source base | Verified | Fresh task branch fast-forwarded to canonical `da5492db9ae2e24188a3cc4583cb721c5ce322b8`; no prototype code imported. Target `kdlbs/kandev:main`. |
-| Independent owner | Proposed | New typed errand owner and projection adapter. Office/task-session identities cannot safely stand in for it. |
+| Independent owner | Accepted | New typed errand owner and projection adapter. Office/task-session identities cannot safely stand in for it. |
 | Shared checkout | Confirmed | Task owns the environment; register an attach-only worker under its cleanup fence. File assignments coordinate edits. |
-| Reliable return | Proposed mechanism | Immutable outbox plus server-owned managed FIFO input; pin task/session/incarnation and preserve ordinary barriers. |
-| Profile and stop | Proposed qualification | Default compatible parent profile, explicit override wins. Advertise only Host Worktree/profile shapes with proven output and exact-worker stop. Unknown stop evidence stays unresolved. |
+| Reliable return | Verified | Immutable outbox plus server-owned managed FIFO input; pin task/session/incarnation and preserve ordinary barriers. |
+| Profile and stop | Qualified on Linux | Default compatible parent profile, explicit override wins. Advertise only Host Worktree/profile shapes with proven output and exact-worker stop. Unknown stop evidence stays unresolved. |
 
 ```mermaid
 flowchart LR
@@ -46,11 +48,11 @@ flowchart LR
 
 | Order | Slice | Tier | Public seam and verification gate | Status |
 | --- | --- | --- | --- | --- |
-| 1 | [Host Worktree](task-01-host-worktree.md) | T3 | Authenticated start/get/cancel, actual tool worker, dirty checkout/live sibling, isolated output/journals, once-only return. `TestErrandHostWorktree*` and schema conformance. | blocked on Linux writer-stop proof |
-| 03a | [First contributor interaction](task-03-parent-entry.md) | T2 | Inspect and cancel from the parent on desktop and phone. Show what a real report helped the parent decide. Capture this evidence for the final PR description. | pending, depends on 01 proof |
-| 02 | [Identity and recovery](task-02-recovery-and-return.md) | T3 | Restart real stores/services, stale allocation, missing-runtime stop, immutable A/B returns, queue barriers and receipts. `TestErrandRecovery*` / `TestErrandReturn*`. | pending, depends on 03a handoff |
-| 03b | [Recovery states and accessibility](task-03-parent-entry.md) | T2 | Exercise return and reconnect states against the integrated backend and finish the desktop/phone acceptance cases. | verified locally, parent integration pending |
-| 04 | [Regression and scaling](task-04-regression-and-scaling.md) | T2 | Integrated desktop/phone runs, adjacent lifecycle callers, SQLite/PostgreSQL upgrade, 0/1,000/10,000 fixed-page measurements. | pending, depends on completed 03 |
+| 1 | [Host Worktree](task-01-host-worktree.md) | T3 | Authenticated start/get/cancel, actual tool worker, dirty checkout/live sibling, isolated output/journals, once-only return. `TestErrandHostWorktree*` and schema conformance. | runtime verified at `a686e440f7`, list at `442cb89d66` |
+| 03a | [First contributor interaction](task-03-parent-entry.md) | T2 | Inspect and cancel from the parent on desktop and phone. Show what a real report helped the parent decide. Capture this evidence for the final PR description. | verified at `40fb65455e` |
+| 02 | [Identity and recovery](task-02-recovery-and-return.md) | T3 | Restart real stores/services, stale allocation, missing-runtime stop, immutable A/B returns, queue barriers and receipts. `TestErrandRecovery*` / `TestErrandReturn*`. | recovery verified at `e8de1e291c`, counters at `99732ea782` |
+| 03b | [Recovery states and accessibility](task-03-parent-entry.md) | T2 | Exercise return and reconnect states against the integrated backend and finish the desktop/phone acceptance cases. | verified at `45ccac2e25` |
+| 04 | [Regression and scaling](task-04-regression-and-scaling.md) | T2 | Integrated desktop/phone runs, adjacent lifecycle callers, SQLite/PostgreSQL upgrade, 0/1,000/10,000 fixed-page measurements. | paging integrated at `c542f47ab1`. Combined qualification passed. |
 
 Work order 03 spans two handoffs. Record its first usable interaction before beginning recovery. Keep the work order open through its second handoff. After verification through 04, the parent hands over the integrated branch, SHA, checks, limitations and proposed PR text. All pull requests, including drafts, remain unopened. The original November 26 package is preserved at `68573ca360`; the delivery branch starts from canonical main `b581c31ac5`.
 
@@ -88,7 +90,7 @@ Measure equivalent pinned-main and candidate fixtures and build the integrated p
 
 | Shape | Intended behavior | Evidence and fallback |
 | --- | --- | --- |
-| Linux Host Worktree, one concrete Codex ACP profile, protected per-attempt cgroup v2, authenticated durable stream | Proposed v1 path | Task 01 proves scoped stop, edit and return. Task 04 repeats the same host/profile qualification on the integrated tree. |
+| Linux Host Worktree, one concrete Codex ACP profile, protected per-attempt cgroup v2, authenticated durable stream | Qualified v1 path | Task 01 proves scoped stop, edit and return. Task 04 repeats the same host/profile qualification on the integrated tree. |
 | Linux Host Worktree lacking protected per-attempt control or complete coverage of the profile's writers | Profile unavailable | Task 01 checks visible rejection before a worker starts. Loss of proof after allocation keeps the stop unconfirmed and the checkout attached. |
 | Host Worktree, compatible dynamic parent profile | Resolve once and pin concrete choice | Task 02 selector/retry tests; no fallback to a different provider on uncertain dispatch. |
 | Background-writing provider tools | Track work past foreground end, stop exact owned writers | Tasks 01/02 background-writer cases; unknown/escaped writers cannot yield cancelled. |
@@ -161,16 +163,14 @@ The test names/paths below are planned additions, not existing passing tests. De
 
 ## Work orders
 
-- [ ] [Task 01: Host Worktree launch, report and stop](task-01-host-worktree.md)
-- [ ] [Task 02: Identity, recovery and original-session return](task-02-recovery-and-return.md)
+- [x] [Task 01: Host Worktree launch, report and stop](task-01-host-worktree.md)
+- [x] [Task 02: Identity, recovery and original-session return](task-02-recovery-and-return.md)
 - [x] [Task 03: Desktop and phone parent entry](task-03-parent-entry.md)
-- [ ] [Task 04: Regression, upgrades and bounded history](task-04-regression-and-scaling.md)
+- [x] [Task 04: Regression, upgrades and bounded history](task-04-regression-and-scaling.md)
 
 ## Risks and review decisions
 
-The independent owner requires real runtime work: launch exclusion, owner-aware durable projection and cleanup participation are not turnkey Office APIs. The proposal deliberately pays that cost to keep ordinary session readers unchanged. If Task 01 cannot establish positive exact-worker stop and cleanup participation, redesign before implementing the remaining package.
-
-Review the proposed owner/attachment split, service-owned non-mergeable returns, compatible-profile default and evidence-based qualification. No recommendation is marked approved by silence. Runtime-specific support, timing, upgrade success and performance remain unproved until the work-order results exist.
+The task owns its checkout. The errand owns its worker and report, and the shared runtime verifies when its writers have stopped. The qualified configuration trusts ordinary processes under the same operator account. Uncertain stops keep the attachment in place, and uncertain dispatch retains the original receipt for reconciliation.
 
 ## Verification results and ledger
 
@@ -181,3 +181,7 @@ Review the proposed owner/attachment split, service-owned non-mergeable returns,
 - 2026-11-26: the task-system index retains three broken links already absent at the exact upstream base (bounded-session-history requirement/design and external-id-idempotency-operations design); no introduced link is broken. These unrelated index issues were left in place.
 
 - 2026-12-03 — Child 01 at `41947b8ec3` passed journal/inventory checks. Its real ACP 2.12.1 writer-stop probe failed the process-group coverage assertion. The proposed Linux proof is pending review. All public Host Worktree acceptance evidence and downstream implementation gates remain open.
+
+- 2026-12-10 — Five local handoffs integrated in dependency order. The pinned real provider, both SQL stores and the desktop and phone suites passed on `e24c68efc2`. The [final work order](task-04-regression-and-scaling.md#integrated-verification) records the release evidence and the Docker harness limitation.
+
+- 2026-12-10 — Final runtime `c542f47ab1` passed the merged list, counters, paging, build, database, browser and live provider checks. The unchanged-source provider retry passed in 269.66 seconds. The frozen-binary PostgreSQL dump/restore harness requires Docker and was skipped.

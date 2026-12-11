@@ -1,7 +1,7 @@
 ---
 id: "01-host-worktree"
 title: "Prove Host Worktree launch, report and worker-only stop"
-status: blocked
+status: implemented
 wave: 1
 depends_on: []
 plan: "plan.md"

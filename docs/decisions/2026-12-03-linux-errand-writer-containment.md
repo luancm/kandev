@@ -28,4 +28,4 @@ The December 8 experiment used the existing user manager while Kandev ran with `
 - **Stop the shared standalone service.** Its lifetime includes the parent and siblings, whose writes must continue.
 - **Leave an unqualified profile ineligible.** Refuse allocation on hosts without protected placement or when enabled writing tools can escape the domain. The qualified Codex ACP profile can launch when the host and profile meet the contract.
 
-This decision adds a proof class to the [independent errand owner proposal](2026-11-26-independent-errand-runtime-owner.md). The [system design](../specs/tasks/system-design/errands.md#linux-host-worktree-stop-proof) defines the receipt and recovery boundary. [Work order 01](../plans/errands-v1/task-01-host-worktree.md#linux-qualification) owns qualification.
+This decision adds a proof class to the [independent errand owner decision](2026-11-26-independent-errand-runtime-owner.md). The [system design](../specs/tasks/system-design/errands.md#linux-host-worktree-stop-proof) defines the receipt and recovery boundary. [Work order 01](../plans/errands-v1/task-01-host-worktree.md#linux-qualification) owns qualification.
