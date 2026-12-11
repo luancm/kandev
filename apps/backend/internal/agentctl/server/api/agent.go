@@ -1014,6 +1014,9 @@ func (s *Server) sessionMCPServers(requested []types.McpServer) ([]types.McpServ
 	if err != nil {
 		return nil, err
 	}
+	if s.cfg.ErrandAttempt != nil {
+		return servers, nil
+	}
 	if s.cfg.McpProfile != nil && s.cfg.McpProfile.BuiltinPackages != nil {
 		return s.builtinSessionMCPServers(servers)
 	}

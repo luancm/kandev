@@ -14,6 +14,7 @@ const DefaultPermissionTimeout = 5 * time.Minute
 // Config holds configuration for creating transport adapters.
 // This is passed to transport adapters by the factory.
 type Config struct {
+	DenyHostTools bool
 	// WorkDir is the working directory for the agent
 	WorkDir string
 

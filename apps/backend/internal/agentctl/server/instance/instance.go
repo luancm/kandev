@@ -155,6 +155,7 @@ type McpServerConfig struct {
 
 // CreateRequest contains the parameters for creating a new agent instance.
 type CreateRequest struct {
+	ErrandAttempt *agentctltypes.ErrandAttempt `json:"errand_attempt,omitempty"`
 	// ID is an optional identifier for the instance. If empty, one will be generated.
 	ID string `json:"id,omitempty"`
 

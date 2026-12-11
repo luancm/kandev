@@ -280,6 +280,7 @@ func buildStandaloneCreateInstanceRequest(
 	return &agentctl.CreateInstanceRequest{
 		ID:                    req.InstanceID,
 		ScopedMCPRoutes:       true,
+		ErrandAttempt:         req.ErrandAttempt,
 		WorkspacePath:         req.WorkspacePath,
 		AgentCommand:          "", // Agent command set via Configure endpoint
 		Protocol:              req.Protocol,

@@ -1667,8 +1667,13 @@ func (m *Manager) launchBuildExecutorRequest(ctx context.Context, executionID st
 	// sharing one task environment must have separate files. A session remains
 	// the stable owner across agentctl replacement; the environment fallback is
 	// only for callers that do not provide a session identity.
+	var errandAttempt *agentctltypes.ErrandAttempt
 	journalOwnerID := reqWithWorktree.SessionID
-	if journalOwnerID == "" {
+	if reqWithWorktree.Owner.Kind == ExecutionOwnerErrand {
+		owner := reqWithWorktree.Owner
+		errandAttempt = &agentctltypes.ErrandAttempt{ErrandID: owner.ErrandID, AttemptID: owner.AttemptID, AllocationToken: owner.AllocationToken, SubmissionID: reqWithWorktree.InitialDeliverySubmissionID}
+		journalOwnerID = launchInventorySessionID(reqWithWorktree)
+	} else if journalOwnerID == "" {
 		journalOwnerID = reqWithWorktree.TaskEnvironmentID
 	}
 
@@ -1726,6 +1731,7 @@ func (m *Manager) launchBuildExecutorRequest(ctx context.Context, executionID st
 		launchWrapper = m.profileLaunchWrapper(profileInfo, agentConfig.ID())
 	}
 	execReq := &ExecutorCreateRequest{
+		ErrandAttempt:                    errandAttempt,
 		InstanceID:                       executionID,
 		IsPassthrough:                    reqWithWorktree.IsPassthrough,
 		CausingRunID:                     reqWithWorktree.CausingRunID,
@@ -2827,6 +2833,10 @@ func (m *Manager) launchInternal(ctx context.Context, req *LaunchRequest) (*Agen
 }
 
 func (m *Manager) admitExecutionOwner(ctx context.Context, req *LaunchRequest) error {
+	if req != nil && req.Owner.Kind == ExecutionOwnerErrand {
+		// Owner admission cannot attest the standalone executor's checkout writers.
+		return errors.New("errand writer containment is unavailable")
+	}
 	if req == nil || req.Owner.Kind != ExecutionOwnerRun {
 		return nil
 	}

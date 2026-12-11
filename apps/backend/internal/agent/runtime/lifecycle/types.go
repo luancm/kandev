@@ -597,13 +597,18 @@ func (e *AgentExecution) OwnerSnapshot() ExecutionOwner {
 type ExecutionOwnerKind string
 
 const (
-	ExecutionOwnerTask ExecutionOwnerKind = "task"
-	ExecutionOwnerRun  ExecutionOwnerKind = "run"
+	ExecutionOwnerTask   ExecutionOwnerKind = "task"
+	ExecutionOwnerRun    ExecutionOwnerKind = "run"
+	ExecutionOwnerErrand ExecutionOwnerKind = "errand"
 )
 
 // ExecutionOwner is immutable identity carried through launch and lifecycle
 // callbacks. Run-owned executions never need a synthetic task ID.
 type ExecutionOwner struct {
+	AllocationToken string `json:",omitempty"`
+
+	ErrandID       string `json:",omitempty"`
+	AttemptID      string `json:",omitempty"`
 	Kind           ExecutionOwnerKind
 	WorkspaceID    string
 	TaskID         string
