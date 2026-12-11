@@ -16,6 +16,7 @@ type Store struct {
 	pool         *db.Pool
 	returnsReady chan struct{}
 	barrier      *db.DurabilityBarrier
+	publish      func(context.Context, string)
 }
 
 const schema = `
@@ -57,6 +58,9 @@ func NewStore(pool *db.Pool) (*Store, error) {
 	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.Exec(schema); err != nil {
 		return nil, fmt.Errorf("initialize errand schema: %w", err)
+	}
+	if err = initializeParentEntries(tx); err != nil {
+		return nil, fmt.Errorf("initialize errand entries: %w", err)
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, err

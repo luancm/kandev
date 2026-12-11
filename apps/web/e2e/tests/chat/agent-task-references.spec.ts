@@ -51,12 +51,14 @@ test("agent references preserve identity and navigate without reloading", async 
   testPage,
   apiClient,
   seedData,
+  backend,
   prCapture,
 }) => {
   const { target, sibling, source, message, session } = await openAgentReferences(
     testPage,
     apiClient,
     seedData,
+    backend,
   );
   const link = message.locator(`a[href="/t/${target.id}"]`);
   await expect(link).toHaveText(REFERENCE_TITLE);
@@ -73,7 +75,11 @@ test("agent references preserve identity and navigate without reloading", async 
   await expect(testPage.getByRole("tooltip")).toContainText(REFERENCE_TITLE);
   await expect(testPage.getByRole("tooltip")).not.toContainText(REFERENCE_DESCRIPTION);
   await expect(testPage.getByRole("tooltip")).toContainText("E2E Workflow");
+  // @covers AC-TASKS-ERRANDS-006.4
   await expect(testPage.getByRole("tooltip")).toContainText("2 sessions");
+  await expect(testPage.getByRole("tooltip").getByTestId("task-reference-errand-count")).toHaveText(
+    "2 errands",
+  );
   await expect(testPage.getByRole("tooltip")).toContainText(REFERENCE_PARENT);
   await expect(testPage.getByRole("tooltip").locator("time")).toHaveAttribute(
     "datetime",
@@ -98,7 +104,7 @@ test("agent references preserve identity and navigate without reloading", async 
   }
   await expect(link).toBeFocused();
   const tooltip = testPage.getByRole("tooltip").filter({ hasText: REFERENCE_TITLE });
-  await expect(tooltip).toContainText(REFERENCE_TITLE);
+  await expect(tooltip.getByTestId("task-reference-errand-count")).toHaveText("2 errands");
   await link.press("Escape");
   await expect(tooltip).toHaveCount(0);
   await expect(link).toBeFocused();

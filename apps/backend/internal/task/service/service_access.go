@@ -386,6 +386,14 @@ func (s *Service) authorizeTaskIDWorkspace(ctx context.Context, taskID string) (
 	return task.WorkspaceID, nil
 }
 
+// AuthorizeTaskWorkspace returns the workspace from the authorized task snapshot.
+func (s *Service) AuthorizeTaskWorkspace(ctx context.Context, taskID string, scope authz.Scope) (string, error) {
+	if scope == authz.ScopeWorkspaceRead || !s.needsWorkspaceAuthorization(ctx) {
+		return s.authorizeTaskIDWorkspace(ctx, taskID)
+	}
+	return s.authorizeTaskScopeActionWorkspace(ctx, taskID, scope, collaborationAction(scope))
+}
+
 // authorizeWorkflowID checks reach of a workflow via its workspace.
 func (s *Service) authorizeWorkflowID(ctx context.Context, workflowID string) error {
 	return s.authorizeWorkflowAction(ctx, workflowID, models.CollaborationRead)

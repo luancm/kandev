@@ -108,6 +108,7 @@ var taskScanColumns = []taskScanColumn{
 	{name: "is_from_office", selectExpr: func(alias string) string {
 		return isFromOfficeProjection(alias) + ` AS is_from_office`
 	}},
+	{name: "errand_count"},
 }
 
 // taskSelectColumns returns the column projection (with runner subquery)
@@ -5265,7 +5266,7 @@ func (r *Repository) scanSingleTask(row *sql.Row) (*models.Task, error) {
 		&metadata, &task.IsEphemeral, &task.ParentID, &task.Autopilot, &archivedAt, &task.ArchivedByCascadeID,
 		&task.CreatedAt, &task.UpdatedAt,
 		&task.AssigneeAgentProfileID, &task.AssigneeUserID, &task.Origin, &task.ProjectID,
-		&task.Labels, &identifier, &externalID, &externalIDSettledAt, &task.IsFromOffice,
+		&task.Labels, &identifier, &externalID, &externalIDSettledAt, &task.IsFromOffice, &task.ErrandCount,
 	)
 	if err != nil {
 		return nil, err
@@ -5318,7 +5319,7 @@ func (r *Repository) scanTaskRows(rows *sql.Rows, includeEntryIdentity bool) ([]
 			&metadata, &task.IsEphemeral, &task.ParentID, &task.Autopilot, &archivedAt, &task.ArchivedByCascadeID,
 			&task.CreatedAt, &task.UpdatedAt,
 			&task.AssigneeAgentProfileID, &task.AssigneeUserID, &task.Origin, &task.ProjectID,
-			&task.Labels, &identifier, &externalID, &externalIDSettledAt, &task.IsFromOffice,
+			&task.Labels, &identifier, &externalID, &externalIDSettledAt, &task.IsFromOffice, &task.ErrandCount,
 		}
 		if includeEntryIdentity {
 			destinations = append(destinations, &task.WorkflowStepTransitionID)

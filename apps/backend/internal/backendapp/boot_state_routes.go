@@ -914,6 +914,9 @@ func mapKanbanTaskState(task taskdto.TaskDTO) map[string]any {
 		"runnerEditable":         task.RunnerEditable,
 		"runnerIneligibleReason": task.RunnerIneligibleReason,
 	}
+	if task.ErrandCount > 0 {
+		state["errandCount"] = task.ErrandCount
+	}
 	if task.Projection != "" {
 		state["projection"] = task.Projection
 	}

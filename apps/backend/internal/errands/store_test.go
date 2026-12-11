@@ -165,7 +165,7 @@ func TestErrandOutputIsolation(t *testing.T) {
 		require.NoError(t, fresh.ConfirmStop(ctx, stop))
 		require.ErrorIs(t, fresh.ConfirmStop(ctx, bad), errands.ErrUnconfirmed)
 		var count int
-		for table, want := range map[string]int{"task_sessions": 2, "task_session_messages": 0, "errand_events": 1, "errand_returns": 1} {
+		for table, want := range map[string]int{"task_sessions": 2, "task_session_messages": 1, "errand_events": 1, "errand_returns": 1} {
 			require.NoError(t, f.pool.Reader().Get(&count, "SELECT COUNT(*) FROM "+table))
 			require.Equal(t, want, count, table)
 		}
@@ -208,7 +208,7 @@ func TestErrandReturnOnceToOrigin(t *testing.T) {
 		again, err := q.AdmitErrandReturn(ctx, identity, a.ErrandID)
 		require.NoError(t, err)
 		require.Equal(t, receipt.ID, again.ID)
-		for query, want := range map[string]int{"SELECT COUNT(*) FROM task_sessions": 2, "SELECT COUNT(*) FROM task_session_messages WHERE task_session_id='parent' AND turn_id='origin-turn'": 1, "SELECT COUNT(*) FROM task_session_messages WHERE task_session_id='sibling'": 0, "SELECT COUNT(*) FROM managed_input_receipts": 1, "SELECT COUNT(*) FROM queue_admission_receipts": 1, "SELECT COUNT(*) FROM queued_messages": 1} {
+		for query, want := range map[string]int{"SELECT COUNT(*) FROM task_sessions": 2, "SELECT COUNT(*) FROM task_session_messages WHERE task_session_id='parent' AND turn_id='origin-turn' AND type<>'errand_ref'": 1, "SELECT COUNT(*) FROM task_session_messages WHERE task_session_id='sibling'": 0, "SELECT COUNT(*) FROM managed_input_receipts": 1, "SELECT COUNT(*) FROM queue_admission_receipts": 1, "SELECT COUNT(*) FROM queued_messages": 1} {
 			require.NoError(t, conn.Get(&n, query))
 			require.Equal(t, want, n, query)
 		}
@@ -318,7 +318,7 @@ func checkSuccessReturn(t *testing.T, f *fixture, a errands.Attempt, report type
 	require.Equal(t, report, got)
 	var n int
 	require.NoError(t, conn.Get(&n, "SELECT COUNT(*) FROM task_session_messages"))
-	require.Equal(t, 1, n)
+	require.Equal(t, 2, n)
 	t.Logf("SQL fixture errand=%s canonical=%s receipt=%s origin=task/parent/inc-parent sessions=2 worker_sessions=0 worker_messages=0", a.ErrandID, mid, receipt.ID)
 }
 

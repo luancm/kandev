@@ -117,26 +117,7 @@ func (s *Store) Reserve(ctx context.Context, o Origin, b Brief, p Profile) (Atte
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if p.ID == "" || p.Model == "" {
-			return ErrUnavailable
-		}
-		snap, err := resolveAttachment(ctx, tx, o)
-		if err != nil {
-			return err
-		}
-		var turn string
-		err = tx.GetContext(ctx, &turn, tx.Rebind(`SELECT id FROM task_session_turns WHERE task_session_id=? AND task_id=? ORDER BY started_at DESC,id DESC LIMIT 1`), o.SessionID, o.TaskID)
-		if err != nil {
-			return err
-		}
-		a = Attempt{ID: uuid.NewString(), ErrandID: uuid.NewString(), Token: uuid.NewString(), Phase: "reserved", EnvironmentID: snap.Environment, Generation: snap.Generation, ExecutionID: uuid.NewString(), SubmissionID: "prompt:" + uuid.NewString(), StreamID: uuid.NewString()}
-		_, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO errands(id,workspace_id,task_id,session_id,incarnation_id,origin_turn_id,request_id,fingerprint,brief,profile_id,model,state,created_at)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,'starting',?)`), a.ErrandID, o.WorkspaceID, o.TaskID, o.SessionID, inc, turn, b.RequestID, digest(string(body)), string(body), p.ID, p.Model, time.Now().UTC())
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO errand_attempts(id,errand_id,token,phase,environment_id,owner_id,generation,attached_environment,workspace_path,selection,execution_id,submission_id,stream_id)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`), a.ID, a.ErrandID, a.Token, a.Phase, a.EnvironmentID, o.TaskID, a.Generation, a.EnvironmentID, snap.Path, snap.Selection, a.ExecutionID, a.SubmissionID, a.StreamID)
+		a, err = createReservation(ctx, tx, o, b, p, inc, body)
 		return err
 	})
 	if err != nil {
@@ -145,5 +126,35 @@ func (s *Store) Reserve(ctx context.Context, o Origin, b Brief, p Profile) (Atte
 	if err = s.barrier.Await(ctx); err != nil {
 		return Attempt{}, false, err
 	}
+	if !replay && s.publish != nil {
+		s.publish(ctx, a.ErrandID)
+	}
 	return a, replay, nil
+}
+
+func createReservation(ctx context.Context, tx *sqlx.Tx, o Origin, b Brief, p Profile, inc string, body []byte) (Attempt, error) {
+	if p.ID == "" || p.Model == "" {
+		return Attempt{}, ErrUnavailable
+	}
+	snap, err := resolveAttachment(ctx, tx, o)
+	if err != nil {
+		return Attempt{}, err
+	}
+	var turn string
+	err = tx.GetContext(ctx, &turn, tx.Rebind(`SELECT id FROM task_session_turns WHERE task_session_id=? AND task_id=? ORDER BY started_at DESC,id DESC LIMIT 1`), o.SessionID, o.TaskID)
+	if err != nil {
+		return Attempt{}, err
+	}
+	a := Attempt{ID: uuid.NewString(), ErrandID: uuid.NewString(), Token: uuid.NewString(), Phase: "reserved", EnvironmentID: snap.Environment, Generation: snap.Generation, ExecutionID: uuid.NewString(), SubmissionID: "prompt:" + uuid.NewString(), StreamID: uuid.NewString()}
+	_, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO errands(id,workspace_id,task_id,session_id,incarnation_id,origin_turn_id,request_id,fingerprint,brief,profile_id,model,state,created_at)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,'starting',?)`), a.ErrandID, o.WorkspaceID, o.TaskID, o.SessionID, inc, turn, b.RequestID, digest(string(body)), string(body), p.ID, p.Model, time.Now().UTC())
+	if err != nil {
+		return Attempt{}, err
+	}
+	_, err = tx.ExecContext(ctx, tx.Rebind(`INSERT INTO errand_attempts(id,errand_id,token,phase,environment_id,owner_id,generation,attached_environment,workspace_path,selection,execution_id,submission_id,stream_id)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`), a.ID, a.ErrandID, a.Token, a.Phase, a.EnvironmentID, o.TaskID, a.Generation, a.EnvironmentID, snap.Path, snap.Selection, a.ExecutionID, a.SubmissionID, a.StreamID)
+	if err != nil {
+		return Attempt{}, err
+	}
+	return a, insertParentEntry(ctx, tx, o, a.ErrandID, turn, b.Name)
 }

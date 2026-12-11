@@ -7,9 +7,15 @@ test("phone agent references wrap and open with one tap", async ({
   testPage,
   apiClient,
   seedData,
+  backend,
   prCapture,
 }) => {
-  const { target, source, message } = await openAgentReferences(testPage, apiClient, seedData);
+  const { target, source, message } = await openAgentReferences(
+    testPage,
+    apiClient,
+    seedData,
+    backend,
+  );
   const links = message.getByTestId("task-mention-chip");
   await expect(links).toHaveCount(2);
   const targetLink = message.locator(`a[href="/t/${target.id}"]`);
@@ -46,6 +52,8 @@ test("phone agent references wrap and open with one tap", async ({
   await message.locator(`a[href="/t/${target.id}"]`).tap();
   await expect(testPage).toHaveURL(new RegExp(`/t/${target.id}(?:\\?|$)`));
   await expect(testPage.getByRole("tooltip")).toHaveCount(0);
+  // @covers AC-TASKS-ERRANDS-006.4
+  await expect(testPage.getByTestId("mobile-task-errand-count")).toHaveText("2 errands");
   await testPage.goBack();
   await expect(testPage).toHaveURL(new RegExp(`/t/${source.id}(?:\\?|$)`));
 });

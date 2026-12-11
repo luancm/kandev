@@ -928,6 +928,7 @@ func (r *Repository) runTaskPriorityRecreate() error {
 		{"external_id_settled_at", `ALTER TABLE tasks ADD COLUMN external_id_settled_at TIMESTAMP`},
 		{"assignee_user_id", `ALTER TABLE tasks ADD COLUMN assignee_user_id TEXT NOT NULL DEFAULT ''`},
 		{"assignment_generation", `ALTER TABLE tasks ADD COLUMN assignment_generation INTEGER NOT NULL DEFAULT 0`},
+		{"errand_count", `ALTER TABLE tasks ADD COLUMN errand_count INTEGER NOT NULL DEFAULT 0`},
 		{"workflow_agent_overrides", `ALTER TABLE tasks ADD COLUMN workflow_agent_overrides TEXT`},
 		{"executor_actor_user_id", `ALTER TABLE tasks ADD COLUMN executor_actor_user_id TEXT NOT NULL DEFAULT ''`},
 	}
@@ -998,7 +999,8 @@ func taskPriorityMigrationStatements() []string {
 			external_id TEXT COLLATE BINARY,
 			external_id_settled_at TIMESTAMP,
 			assignee_user_id TEXT NOT NULL DEFAULT '',
-			assignment_generation INTEGER NOT NULL DEFAULT 0
+			assignment_generation INTEGER NOT NULL DEFAULT 0,
+			errand_count INTEGER NOT NULL DEFAULT 0
 		)`,
 		// archived_by_cascade_id and external_id/external_id_settled_at are
 		// added to the task schema by task/repository/sqlite/base.go
@@ -1018,7 +1020,7 @@ func taskPriorityMigrationStatements() []string {
 			origin, project_id,
 			labels, identifier,
 			checkout_agent_id, checkout_at, checkout_run_id,
-			external_id, external_id_settled_at, assignee_user_id, assignment_generation
+			external_id, external_id_settled_at, assignee_user_id, assignment_generation, errand_count
 		) SELECT
 			COALESCE(executor_actor_user_id,''), id, COALESCE(workspace_id,''), COALESCE(initial_workspace_layout,''), COALESCE(workflow_id,''),
 			COALESCE(workflow_step_id,''), workflow_agent_overrides, title, COALESCE(description,''), flag_note,
@@ -1033,7 +1035,7 @@ func taskPriorityMigrationStatements() []string {
 			COALESCE(labels,'[]'), identifier,
 			checkout_agent_id, checkout_at, checkout_run_id,
 			external_id, external_id_settled_at,
-			COALESCE(assignee_user_id,''), COALESCE(assignment_generation,0)
+			COALESCE(assignee_user_id,''), COALESCE(assignment_generation,0), errand_count
 		FROM tasks`,
 		`DROP TABLE tasks`,
 		`ALTER TABLE tasks_priority_new RENAME TO tasks`,

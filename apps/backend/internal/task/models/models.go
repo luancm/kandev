@@ -1690,6 +1690,7 @@ func IsAutomationTaskOrigin(origin string) bool {
 
 // Task represents a task in the database
 type Task struct {
+	ErrandCount            int    `json:"errand_count,omitempty"`
 	ExecutionGrade         string `json:"execution_grade"`
 	ID                     string `json:"id"`
 	WorkspaceID            string `json:"workspace_id"`
@@ -2190,7 +2191,8 @@ type MessageType string
 
 const (
 	// MessageTypeMessage is the default type for user/agent regular messages
-	MessageTypeMessage MessageType = "message"
+	MessageTypeMessage   MessageType = "message"
+	MessageTypeErrandRef MessageType = "errand_ref"
 	// MessageTypeContent is for agent response content
 	MessageTypeContent MessageType = "content"
 	// MessageTypeToolCall is when agent uses a tool

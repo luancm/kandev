@@ -12,6 +12,7 @@ import { buildStartCreatedRequest } from "@/lib/services/session-launch-helpers"
 import { useAppStore } from "@/components/state-provider";
 import { useTask } from "@/hooks/use-task";
 import { ChatMotionItem } from "./chat-motion";
+import { ErrandEntry, ErrandReturn } from "./errands/errand-conversation";
 import { ChatMessage } from "@/components/task/chat/messages/chat-message";
 import { PermissionRequestMessage } from "@/components/task/chat/messages/permission-request-message";
 import { StatusMessage } from "@/components/task/chat/messages/status-message";
@@ -550,6 +551,10 @@ export const MessageRenderer = memo(function MessageRenderer({
   isContainingTurnActive = false,
 }: MessageRendererProps) {
   if (isDismissedGitPushErrorMessage(comment)) return null;
+  if (comment.type === "errand_ref") return <ErrandEntry message={comment} />;
+  if (comment.metadata?.errand_id && comment.metadata?.digest) {
+    return <ErrandReturn message={comment} />;
+  }
 
   const ctx = {
     isTaskDescription,

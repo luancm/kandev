@@ -56,14 +56,15 @@ func TestMigrate_PriorityRebuildPreservesAssignmentGeneration(t *testing.T) {
 			identifier TEXT,
 			assignee_user_id TEXT NOT NULL DEFAULT '',
 			assignment_generation INTEGER NOT NULL DEFAULT 0,
+			errand_count INTEGER NOT NULL DEFAULT 0,
  executor_actor_user_id TEXT NOT NULL DEFAULT ''
 		);
 	`); err != nil {
 		t.Fatalf("seed legacy schema: %v", err)
 	}
 	if _, err := db.Exec(`
-		INSERT INTO tasks (id, workspace_id, title, assignment_generation, executor_actor_user_id, flag_note, created_at, updated_at)
-		VALUES ('task-1', 'ws-1', 'reassigned task', 3, 'alice', 'Keep this note', '2024-01-02 03:04:05', '2024-01-02 03:04:06')
+		INSERT INTO tasks (id, workspace_id, title, assignment_generation, errand_count, executor_actor_user_id, flag_note, created_at, updated_at)
+		VALUES ('task-1', 'ws-1', 'reassigned task', 3, 2, 'alice', 'Keep this note', '2024-01-02 03:04:05', '2024-01-02 03:04:06')
 	`); err != nil {
 		t.Fatalf("seed reassigned task: %v", err)
 	}
@@ -88,5 +89,9 @@ func TestMigrate_PriorityRebuildPreservesAssignmentGeneration(t *testing.T) {
 	}
 	if generation != 3 {
 		t.Fatalf("assignment_generation lost by priority rebuild: got %d, want 3", generation)
+	}
+	var errands int
+	if err := db.Get(&errands, `SELECT errand_count FROM tasks WHERE id = 'task-1'`); err != nil || errands != 2 {
+		t.Fatalf("errand count lost by priority rebuild: got %d, want 2, error %v", errands, err)
 	}
 }

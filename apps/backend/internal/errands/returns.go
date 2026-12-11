@@ -16,6 +16,7 @@ type pendingReturn struct {
 	Task        string
 	Session     string
 	Incarnation string
+	MessageID   string `db:"message_id"`
 }
 
 const returnBatch = 32
@@ -57,7 +58,7 @@ func (s *Store) signalReturn() {
 func (s *Store) returnBatch(ctx context.Context, q *messagequeue.Service, notify func(context.Context, string, string), after string, log *logger.Logger) (string, error) {
 	var batch []pendingReturn
 	conn := s.pool.Reader()
-	err := conn.SelectContext(ctx, &batch, conn.Rebind(`SELECT e.id,e.task_id AS task,e.session_id AS session,e.incarnation_id AS incarnation FROM errand_returns o JOIN errands e ON e.id=o.errand_id WHERE o.state='pending' AND o.errand_id>? ORDER BY o.errand_id LIMIT ?`), after, returnBatch)
+	err := conn.SelectContext(ctx, &batch, conn.Rebind(`SELECT e.id,e.task_id AS task,e.session_id AS session,e.incarnation_id AS incarnation,o.message_id FROM errand_returns o JOIN errands e ON e.id=o.errand_id WHERE o.state='pending' AND o.errand_id>? ORDER BY o.errand_id LIMIT ?`), after, returnBatch)
 	if err != nil {
 		return "", err
 	}
@@ -71,6 +72,9 @@ func (s *Store) returnBatch(ctx context.Context, q *messagequeue.Service, notify
 			err = s.barrier.Await(ctx)
 		}
 		if err == nil {
+			if s.publish != nil {
+				s.publish(ctx, r.MessageID)
+			}
 			notify(ctx, r.Task, r.Session)
 			continue
 		}

@@ -510,6 +510,7 @@ export type Task = ActiveSubagentCountFields & {
   /** Process-start epoch (Unix nanoseconds) the revision counter is scoped to; a lower epoch is always stale. */
   parked_epoch?: number;
   session_count?: number | null;
+  errand_count?: number;
   review_status?: "pending" | "approved" | "changes_requested" | "rejected" | null;
   primary_executor_id?: string | null;
   primary_executor_profile_id?: string | null;
@@ -1281,7 +1282,8 @@ export type MessageType =
   | "permission_request"
   | "clarification_request"
   | "script_execution"
-  | "agent_plan";
+  | "agent_plan"
+  | "errand_ref";
 
 export type MessageMetadata = Record<string, unknown> & {
   entity_references?: EntityReference[];
